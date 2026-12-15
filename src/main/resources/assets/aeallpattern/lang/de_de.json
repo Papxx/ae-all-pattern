@@ -150,6 +150,7 @@
   "gui.aeallpattern.aggregate_selection.truncated": "Erste %s Ergebnisse",
   "gui.aeallpattern.aggregate_selection.empty": "Dieses Aggregat-Muster hat keine Muster",
   "tooltip.aeallpattern.aggregate_pattern.selected_count": "Ausgewählt %s / %s",
+  "tooltip.aeallpattern.aggregate_pattern.rule_count": "%s Regeln",
   "config.aeallpattern.title": "AE All Pattern Einstellungen",
   "config.aeallpattern.pattern_linker": "All Pattern Linker",
   "config.aeallpattern.pattern_selection": "Aggregat-Muster-Auswahl",

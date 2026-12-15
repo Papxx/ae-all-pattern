@@ -37,6 +37,9 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderExpansion;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelectionMenu;
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRulesStore;
+import io.github.langqi99.aeallpattern.aggregate.rules.ManualState;
 import io.github.langqi99.aeallpattern.network.AggregateSearchResultPayload;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSearch;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
@@ -2363,6 +2366,38 @@ public final class CoreGameTests {
         var stored = ModDataComponents.getAggregatePatternSelection(aggregate);
         helper.assertTrue(stored != null && stored.inverted() && stored.ids().equals(List.of("keep-a")),
                 "physical aggregate did not persist the compact enabled-only recipe id set");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void rulesStoreMigratesOldSelectionOnce(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var catalyst = BuiltInRegistries.BLOCK.getKey(Blocks.SMOKER);
+        AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(
+                server, catalyst, Blocks.SMOKER.getDescriptionId(), List.of(
+                        libraryRefreshRecipe("a", Items.IRON_INGOT),
+                        libraryRefreshRecipe("b", Items.GOLD_INGOT),
+                        libraryRefreshRecipe("c", Items.COPPER_INGOT)));
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+        ModDataComponents.setAggregatePatternSelection(aggregate, new AggregatePatternSelection(true, List.of("a")));
+        List<String> ids = List.of("a", "b", "c");
+
+        AggregatePatternRules first = AggregatePatternRulesStore.load(aggregate, ids);
+        helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate), "old selection key was not cleared");
+        helper.assertTrue(ModDataComponents.getAggregatePatternRules(aggregate) != null, "new rules key missing");
+        helper.assertTrue(first.manualState("b") == ManualState.FORCED_OFF, "b was not migrated to forced off");
+        helper.assertTrue(first.manualState("a") == ManualState.FORCED_ON, "a was not migrated to forced on");
+        net.minecraft.nbt.CompoundTag before = aggregate.getTag().copy();
+
+        AggregatePatternRules second = AggregatePatternRulesStore.load(aggregate, ids);
+        helper.assertTrue(second.equals(first), "second load returned a different value");
+        helper.assertTrue(aggregate.getTag().equals(before), "second load rewrote the stack tag");
+
+        ItemStack untouched = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(untouched, ref);
+        helper.assertTrue(AggregatePatternRulesStore.load(untouched, ids).isEmpty(), "plain stack did not load as empty");
+        helper.assertFalse(ModDataComponents.hasAggregatePatternRules(untouched), "empty rules were stored");
         helper.succeed();
     }
 

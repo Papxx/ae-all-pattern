@@ -1,5 +1,7 @@
 package io.github.langqi99.aeallpattern.aggregate;
 
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRulesStore;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import java.util.List;
 import net.minecraft.ChatFormatting;
@@ -44,14 +46,11 @@ public final class AggregatePatternItem extends Item {
         List<AggregateRecipe> recipes = AggregatePatternLibrary.get(player.server)
                 .recipes(player.server, ref.libraryId())
                 .orElseGet(List::of);
-        final AggregatePatternSelection finalSelection = ModDataComponents
-                .getAggregatePatternSelectionOrDefault(stack)
-                .reconciled(recipes.stream().map(AggregateRecipe::patternId).toList());
-        if (finalSelection.isAllEnabled()) {
-            ModDataComponents.clearAggregatePatternSelection(stack);
-        } else {
-            ModDataComponents.setAggregatePatternSelection(stack, finalSelection);
-        }
+        List<String> currentIds = recipes.stream().map(AggregateRecipe::patternId).toList();
+        // Loading migrates the legacy selection key into the rules key; the menu still takes a selection.
+        final AggregatePatternSelection finalSelection = AggregatePatternRulesStore
+                .load(stack, currentIds)
+                .legacySelection(currentIds);
         player.getInventory().setChanged();
         NetworkHooks.openScreen(
                 player,
@@ -108,12 +107,7 @@ public final class AggregatePatternItem extends Item {
                     "tooltip.aeallpattern.aggregate_pattern.count", entry.recipeCount())
                     .withStyle(ChatFormatting.GRAY));
             int total = entry.recipeCount();
-            int enabled = enabledCount(ModDataComponents.getAggregatePatternSelection(stack), total);
-            if (enabled >= 0) {
-                tooltip.add(Component.translatable(
-                        "tooltip.aeallpattern.aggregate_pattern.selected_count", enabled, total)
-                        .withStyle(ChatFormatting.LIGHT_PURPLE));
-            }
+            appendSelectionLines(stack, total, tooltip);
         } else {
             tooltip.add(Component.translatable("tooltip.aeallpattern.aggregate_pattern.syncing")
                     .withStyle(ChatFormatting.GRAY));
@@ -129,8 +123,42 @@ public final class AggregatePatternItem extends Item {
         return ModDataComponents.hasAggregatePattern(stack) || super.isFoil(stack);
     }
 
+    private static void appendSelectionLines(ItemStack stack, int total, List<Component> tooltip) {
+        AggregatePatternRules rules = ModDataComponents.getAggregatePatternRules(stack);
+        int enabled;
+        if (rules == null) {
+            enabled = enabledCount(ModDataComponents.getAggregatePatternSelection(stack), total);
+        } else if (rules.hasRulesOrOptions()) {
+            enabled = -1;
+            if (!rules.rules().isEmpty()) {
+                tooltip.add(Component.translatable(
+                        "tooltip.aeallpattern.aggregate_pattern.rule_count", rules.rules().size())
+                        .withStyle(ChatFormatting.LIGHT_PURPLE));
+            }
+        } else {
+            enabled = enabledCount(rules, total);
+        }
+        if (enabled >= 0) {
+            tooltip.add(Component.translatable(
+                    "tooltip.aeallpattern.aggregate_pattern.selected_count", enabled, total)
+                    .withStyle(ChatFormatting.LIGHT_PURPLE));
+        }
+    }
+
+    /** Manual-only rules: the enabled count is derivable only when nothing is forced on. */
+    private static int enabledCount(AggregatePatternRules rules, int total) {
+        int forcedOff = 0;
+        for (boolean on : rules.manual().values()) {
+            if (on) {
+                return -1;
+            }
+            forcedOff++;
+        }
+        return Math.max(0, total - forcedOff);
+    }
+
     /** Returns the enabled pattern count, or -1 when it cannot be derived from the item alone. */
-    private static int enabledCount(AggregatePatternSelection selection, int total) {
+    private static int enabledCount(@Nullable AggregatePatternSelection selection, int total) {
         if (selection == null) {
             return -1;
         }

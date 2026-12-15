@@ -150,6 +150,7 @@
   "gui.aeallpattern.aggregate_selection.truncated": "前 %s 个结果",
   "gui.aeallpattern.aggregate_selection.empty": "这张聚合样板没有可用样板",
   "tooltip.aeallpattern.aggregate_pattern.selected_count": "已选 %s / %s",
+  "tooltip.aeallpattern.aggregate_pattern.rule_count": "%s 条规则",
   "config.aeallpattern.title": "AE 全样板配置",
   "config.aeallpattern.pattern_linker": "全样板连接器",
   "config.aeallpattern.pattern_selection": "聚合样板选择",

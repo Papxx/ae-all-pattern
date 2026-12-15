@@ -1,0 +1,38 @@
+package io.github.langqi99.aeallpattern.aggregate.rules;
+
+import io.github.langqi99.aeallpattern.registry.ModDataComponents;
+import java.util.Collection;
+import net.minecraft.world.item.ItemStack;
+
+/** Loads the rules of an aggregate pattern item, migrating the legacy selection on first access. */
+public final class AggregatePatternRulesStore {
+    private AggregatePatternRulesStore() {
+    }
+
+    /**
+     * Returns the reconciled rules of {@code stack}. A stored rules value is reconciled; otherwise
+     * a legacy selection is migrated and its key cleared. The result is written back only when it
+     * differs from what is stored, and nothing is stored for an empty result.
+     */
+    public static AggregatePatternRules load(ItemStack stack, Collection<String> currentIds) {
+        AggregatePatternRules stored = ModDataComponents.getAggregatePatternRules(stack);
+        AggregatePatternRules result;
+        if (stored != null) {
+            result = stored.reconciled(currentIds);
+        } else if (ModDataComponents.hasAggregatePatternSelection(stack)) {
+            result = AggregatePatternRules.migrate(
+                    ModDataComponents.getAggregatePatternSelection(stack), currentIds);
+            ModDataComponents.clearAggregatePatternSelection(stack);
+        } else {
+            result = AggregatePatternRules.EMPTY;
+        }
+        if (result.isEmpty()) {
+            if (ModDataComponents.hasAggregatePatternRules(stack)) {
+                ModDataComponents.clearAggregatePatternRules(stack);
+            }
+        } else if (!result.equals(stored)) {
+            ModDataComponents.setAggregatePatternRules(stack, result);
+        }
+        return result;
+    }
+}

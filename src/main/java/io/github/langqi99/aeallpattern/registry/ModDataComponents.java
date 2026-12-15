@@ -5,6 +5,7 @@ import io.github.langqi99.aeallpattern.AeAllPattern;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternOptions;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
 import io.github.langqi99.aeallpattern.binding.AnchorSelection;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
@@ -19,6 +20,7 @@ public final class ModDataComponents {
     private static final String AGGREGATE_PATTERN = "aggregate_pattern";
     private static final String AGGREGATE_PATTERN_OPTIONS = "aggregate_pattern_options";
     private static final String AGGREGATE_PATTERN_SELECTION = "aggregate_pattern_selection";
+    private static final String AGGREGATE_PATTERN_RULES = "aggregate_pattern_rules";
 
     private ModDataComponents() {
     }
@@ -79,6 +81,22 @@ public final class ModDataComponents {
 
     public static void clearAggregatePatternSelection(ItemStack stack) {
         remove(stack, AGGREGATE_PATTERN_SELECTION);
+    }
+
+    public static @Nullable AggregatePatternRules getAggregatePatternRules(ItemStack stack) {
+        return read(stack, AGGREGATE_PATTERN_RULES, AggregatePatternRules.CODEC);
+    }
+
+    public static void setAggregatePatternRules(ItemStack stack, AggregatePatternRules value) {
+        write(stack, AGGREGATE_PATTERN_RULES, AggregatePatternRules.CODEC, value);
+    }
+
+    public static boolean hasAggregatePatternRules(ItemStack stack) {
+        return contains(stack, AGGREGATE_PATTERN_RULES);
+    }
+
+    public static void clearAggregatePatternRules(ItemStack stack) {
+        remove(stack, AGGREGATE_PATTERN_RULES);
     }
 
     public static @Nullable String getVirtualPatternId(ItemStack stack) {
