@@ -112,6 +112,24 @@ pattern-wide.
 - Existing project style; no new dependencies; translations in `en_us.json` and the other
   lang files the mod already ships.
 
+## Modpack compatibility (hard constraint, from the player)
+
+The player runs a large pack (Project Infinity) and everything must stay compatible:
+
+- The public expansion API of `AggregatePatternExpander` (`expand`, `expandScheduled`,
+  `expandScheduledWithStatus`, `expandFirst`, `firstChildOrPending`, `expandRecipe`) keeps its
+  signatures; ~74 call sites in the provider/assembler mixins and compat code
+  (ExtendedAE, ExtendedAE Plus, AE2CS, ECO, Packaged Auto, Mega/Overloaded/Pigmee providers,
+  Matrix, Tianshu, AdvAE) must work unchanged. Rules live entirely behind that API.
+- Saved aggregate patterns, including ones sitting in providers and assemblers, load and
+  publish exactly the same children until the player adds a rule or per-recipe option.
+- No new mod dependencies; no new mixins.
+- Patterns without rules: no measurable extra cost on expansion (cold-expansion budget work
+  from 2026-12-11 must not regress).
+- `ProviderCompatibilityGameTests`, `CoreGameTests` and all JUnit tests stay green; the
+  production-client smoke test (docs/development/production-client-testing.md) is run once
+  before release.
+
 ## Approaches
 
 - **A – Rules tab + shared option editor (chosen).** Clear overview of all rules, one editor
