@@ -77,6 +77,23 @@ class AggregatePatternRulesTest {
     }
 
     @Test
+    void legacySelectionIgnoresInvalidCatalogIds() {
+        var current = java.util.Arrays.asList("a", "b", "c", "x".repeat(161), " ", null);
+        var old = new AggregatePatternSelection(true, List.of("a"));
+        var r = AggregatePatternRules.migrate(old, current);
+        assertEquals(old.reconciled(current), r.legacySelection(current));
+    }
+
+    @Test
+    void legacySelectionMatchesForNoneEnabledAndNonInvertedTie() {
+        var current = List.of("a", "b");
+        var none = new AggregatePatternSelection(true, List.of());
+        assertEquals(none.reconciled(current), AggregatePatternRules.migrate(none, current).legacySelection(current));
+        var tie = new AggregatePatternSelection(false, List.of("a"));
+        assertEquals(tie.reconciled(current), AggregatePatternRules.migrate(tie, current).legacySelection(current));
+    }
+
+    @Test
     void migrateNullOrAllEnabledIsEmpty() {
         assertSame(AggregatePatternRules.EMPTY, AggregatePatternRules.migrate(null, List.of("a")));
         assertSame(AggregatePatternRules.EMPTY, AggregatePatternRules.migrate(AggregatePatternSelection.ALL_ENABLED, List.of("a")));

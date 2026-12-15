@@ -248,7 +248,12 @@ public record AggregatePatternRules(
      * equal-cost ties reconcile exactly as the original selection did.
      */
     public AggregatePatternSelection legacySelection(Collection<String> currentIds) {
-        LinkedHashSet<String> current = new LinkedHashSet<>(currentIds);
+        LinkedHashSet<String> current = new LinkedHashSet<>();
+        for (String id : currentIds) {
+            if (id != null && !id.isBlank() && id.length() <= MAX_ID_LENGTH) {
+                current.add(id);
+            }
+        }
         boolean inverted = false;
         List<String> enabled = new ArrayList<>();
         List<String> disabled = new ArrayList<>();
