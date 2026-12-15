@@ -4,17 +4,28 @@ import io.github.langqi99.aeallpattern.network.BindingNetwork;
 import appeng.api.stacks.GenericStack;
 import io.github.langqi99.aeallpattern.aggregate.filter.ExclusionReason;
 import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilterResult;
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
+import io.github.langqi99.aeallpattern.aggregate.rules.CompiledRules;
+import io.github.langqi99.aeallpattern.aggregate.rules.ManualState;
+import io.github.langqi99.aeallpattern.aggregate.rules.OptionOverrides;
+import io.github.langqi99.aeallpattern.aggregate.rules.RecipeRule;
+import io.github.langqi99.aeallpattern.aggregate.rules.RuleEvaluator;
 import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
+import io.github.langqi99.aeallpattern.network.AggregateRuleEditPayload;
+import io.github.langqi99.aeallpattern.network.AggregateRulePreviewResultPayload;
+import io.github.langqi99.aeallpattern.network.AggregateRulesSyncPayload;
 import io.github.langqi99.aeallpattern.network.AggregateSearchResultPayload;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import io.github.langqi99.aeallpattern.registry.ModItems;
 import io.github.langqi99.aeallpattern.registry.ModMenus;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.minecraft.network.FriendlyByteBuf;
-import io.github.langqi99.aeallpattern.network.FriendlyStreamCodec;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
@@ -25,13 +36,13 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Server-authoritative pattern picker for one held aggregate pattern. The client keeps an
- * optimistic copy of the selection so clicks feel instant, exactly like the option menu.
+ * Server-authoritative pattern picker for one held aggregate pattern. The server owns the rules,
+ * manual tile states and per-recipe options; the client keeps an optimistic copy of the visible
+ * tiles so clicks feel instant, exactly like the option menu.
  */
 public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     /** Negative clickMenuButton ids are reserved for bulk actions and option toggles. */
-    public static final int SELECT_ALL = -1;
-    public static final int DESELECT_ALL = -2;
+    public static final int RESET_MANUAL = -3;
     private static final int OPTION_BUTTON_BASE = -100;
     private static final int OPTION_FLAG_MASK = (1 << AggregatePatternOptions.FLAG_BITS) - 1;
 
@@ -45,8 +56,14 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     @Nullable
     private final InteractionHand hand;
     private List<Entry> entries;
-    private List<Boolean> entryEnabledStates;
-    private AggregatePatternSelection selection;
+    private List<TileState> tileStates;
+    /** Server: the authoritative rules. Client: only the rule list from the last rules sync. */
+    private AggregatePatternRules rules;
+    /** Client: catalog match count per rule from the last rules sync. */
+    private List<Integer> ruleMatchCounts = List.of();
+    @Nullable
+    private UUID previewRequestId;
+    private int previewCount = -1;
     private boolean filteredView;
     private String currentSearchText = "";
     private AggregateSearchMode currentSearchMode = AggregateSearchMode.OUTPUTS;
@@ -78,12 +95,38 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         }
     }
 
+    /**
+     * Rule outcome of one visible tile: whether the recipe is published, its manual state, what
+     * decided it ({@code ruleIndex} is -1 unless {@code decider == RULE}) and its own options.
+     */
+    public record TileState(boolean published, ManualState manual, RuleEvaluator.Decider decider, int ruleIndex,
+            OptionOverrides recipeOptions) {
+        public TileState {
+            if (manual == null || decider == null) {
+                throw new IllegalArgumentException("tile state needs a manual state and a decider");
+            }
+            recipeOptions = recipeOptions == null ? OptionOverrides.NONE : recipeOptions;
+        }
+
+        /** Rebuilds a tile state whose decider is implied by the manual state and rule index. */
+        public static TileState of(boolean published, ManualState manual, int ruleIndex, OptionOverrides recipeOptions) {
+            RuleEvaluator.Decider decider = manual != ManualState.FOLLOW
+                    ? RuleEvaluator.Decider.MANUAL
+                    : ruleIndex >= 0 ? RuleEvaluator.Decider.RULE : RuleEvaluator.Decider.NONE;
+            return new TileState(published, manual, decider, decider == RuleEvaluator.Decider.RULE ? ruleIndex : -1,
+                    recipeOptions);
+        }
+
+        public TileState withPublished(boolean published) {
+            return new TileState(published, manual, decider, ruleIndex, recipeOptions);
+        }
+    }
+
     public AggregatePatternSelectionMenu(int id, Inventory inventory, FriendlyByteBuf data) {
         // Forge 1.20.1 caps the extra open-screen buffer. Recipe entries and the full
-        // selection can both grow beyond that cap, so the opening packet only identifies
+        // rules can both grow beyond that cap, so the opening packet only identifies
         // the held item. The screen immediately requests its first bounded result page.
-        this(id, inventory, data.readEnum(InteractionHand.class), List.of(),
-                AggregatePatternSelection.ALL_ENABLED);
+        this(id, inventory, data.readEnum(InteractionHand.class), List.of(), AggregatePatternRules.EMPTY);
     }
 
     public AggregatePatternSelectionMenu(
@@ -91,18 +134,16 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
             Inventory inventory,
             @Nullable InteractionHand hand,
             List<Entry> entries,
-            AggregatePatternSelection selection) {
+            AggregatePatternRules rules) {
         super(ModMenus.AGGREGATE_PATTERN_SELECTION.get(), id);
         this.inventory = inventory;
         this.hand = hand;
         this.entries = List.copyOf(entries);
-        this.selection = selection == null ? AggregatePatternSelection.ALL_ENABLED : selection;
-        this.entryEnabledStates = this.entries.stream()
-                .map(entry -> this.selection.isEnabled(entry.patternId()))
-                .toList();
-        this.totalEntryCount = this.entries.size();
-        this.selectedEntryCount = (int) this.entryEnabledStates.stream().filter(Boolean::booleanValue).count();
+        this.rules = rules == null ? AggregatePatternRules.EMPTY : rules;
         optionFlags = currentOptions().flags();
+        this.tileStates = computeTileStates(this.entries, catalogById());
+        this.totalEntryCount = this.entries.size();
+        this.selectedEntryCount = (int) this.tileStates.stream().filter(TileState::published).count();
         addDataSlot(new DataSlot() {
             @Override
             public int get() {
@@ -166,22 +207,26 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     }
 
     /**
-     * Server side, after rules or the selection changed or the analysis arrived: refreshes the
-     * counters and re-issues the last search when the exclusion marks of its entries changed.
+     * Server side, after rules or options changed or the analysis arrived: refreshes the counters
+     * and re-issues the last search when the exclusion marks of its entries changed.
+     *
+     * @return whether the last search was re-issued
      */
-    private void refreshFilterState() {
+    private boolean refreshFilterState() {
         if (inventory.player.level().isClientSide()) {
-            return;
+            return false;
         }
         RecipeSetFilterResult result = currentFilterResult();
         if (result == null) {
-            return;
+            return false;
         }
         filterCounters.update(result);
         if (lastSearch != null && inventory.player instanceof ServerPlayer player
                 && entries.stream().anyMatch(entry -> entry.excludedBy() != result.reason(entry.patternId()))) {
-            applySearch(player, lastSearch.text(), lastSearch.mode(), lastSearch.pageIndex(), lastSearch.requestId());
+            reissueLastSearch(player);
+            return true;
         }
+        return false;
     }
 
     private void onFilterReady() {
@@ -245,15 +290,46 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     /** Client-side replacement of the visible entries after a search result arrives. */
     public void updateEntries(
             List<Entry> entries,
-            List<Boolean> enabledStates,
+            List<TileState> tileStates,
             boolean filteredView,
             int totalEntryCount,
             int selectedEntryCount) {
         this.entries = List.copyOf(entries);
-        this.entryEnabledStates = List.copyOf(enabledStates);
+        this.tileStates = List.copyOf(tileStates);
         this.filteredView = filteredView;
         this.totalEntryCount = Math.max(0, totalEntryCount);
         this.selectedEntryCount = io.github.langqi99.aeallpattern.util.CompatMath.clamp(selectedEntryCount, 0, this.totalEntryCount);
+    }
+
+    /** Client side: stores the rule list and catalog match counts of the last rules sync. */
+    public void setRules(List<RecipeRule> rules, List<Integer> matchCounts) {
+        this.rules = new AggregatePatternRules(rules, Map.of(), Map.of());
+        this.ruleMatchCounts = List.copyOf(matchCounts);
+    }
+
+    /** Client side: stores the answer to a rule preview request. */
+    public void setPreviewCount(UUID requestId, int count) {
+        this.previewRequestId = requestId;
+        this.previewCount = count;
+    }
+
+    /** The preview count answered for {@code requestId}, or null when that answer has not arrived. */
+    @Nullable
+    public Integer previewCount(UUID requestId) {
+        return requestId != null && requestId.equals(previewRequestId) ? previewCount : null;
+    }
+
+    public List<RecipeRule> rules() {
+        return rules.rules();
+    }
+
+    /** Server: the complete rules of the held pattern. Client: only the synced rule list. */
+    public AggregatePatternRules patternRules() {
+        return rules;
+    }
+
+    public List<Integer> ruleMatchCounts() {
+        return ruleMatchCounts;
     }
 
     /**
@@ -271,13 +347,7 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         if (!isSelectable(stack) || player.level().isClientSide()) {
             return;
         }
-        AggregatePatternRef ref = ModDataComponents.getAggregatePattern(stack);
-        if (ref == null) {
-            return;
-        }
-        List<AggregateRecipe> recipes = AggregatePatternLibrary.get(player.server)
-                .recipes(player.server, ref.libraryId())
-                .orElseGet(List::of);
+        List<AggregateRecipe> recipes = catalog();
         // Search runs over the complete recipe list with no cap: the user wants to search
         // every stored pattern, not just the initially synced subset.
         List<AggregateRecipe> filteredRecipes = AggregatePatternSearch.filterRecipes(
@@ -289,19 +359,29 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         RecipeSetFilterResult filter = currentFilterResult();
         List<Entry> filtered = entriesFromRecipes(
                 filteredRecipes, resultPageIndex, filter == null ? RecipeSetFilterResult.EMPTY : filter);
-        List<Boolean> enabledStates = filtered.stream()
-                .map(entry -> selection.isEnabled(entry.patternId()))
-                .toList();
+        int pageFrom = (int) Math.min(filteredRecipes.size(), (long) resultPageIndex * uiPageSize());
+        CompiledRules compiled = CompiledRules.of(rules);
+        AggregatePatternOptions base = currentOptions();
+        List<TileState> states = new ArrayList<>(filtered.size());
+        int published = 0;
+        for (int index = 0; index < filteredRecipes.size(); index++) {
+            AggregateRecipe recipe = filteredRecipes.get(index);
+            RuleEvaluator.Resolution resolution = compiled.resolve(recipe, base);
+            if (resolution.published()) {
+                published++;
+            }
+            if (index >= pageFrom && index < pageFrom + filtered.size()) {
+                states.add(tileState(recipe.patternId(), resolution));
+            }
+        }
         this.entries = List.copyOf(filtered);
-        this.entryEnabledStates = enabledStates;
+        this.tileStates = List.copyOf(states);
         this.filteredView = !searchText.isBlank();
         this.currentSearchText = searchText;
         this.currentSearchMode = searchMode;
         this.lastSearch = new SearchRequest(searchText, searchMode, resultPageIndex, requestId);
         this.totalEntryCount = filteredRecipes.size();
-        this.selectedEntryCount = (int) filteredRecipes.stream()
-                .filter(recipe -> selection.isEnabled(recipe.patternId()))
-                .count();
+        this.selectedEntryCount = published;
         int chunkCount = Math.max(1, (filtered.size() + AggregateSearchResultPayload.MAX_ENTRIES_PER_PAGE - 1)
                 / AggregateSearchResultPayload.MAX_ENTRIES_PER_PAGE);
         for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
@@ -316,7 +396,13 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
                     totalEntryCount,
                     selectedEntryCount,
                     filtered.subList(from, to),
-                    enabledStates.subList(from, to)));
+                    tileStates.subList(from, to)));
+        }
+    }
+
+    private void reissueLastSearch(ServerPlayer player) {
+        if (lastSearch != null) {
+            applySearch(player, lastSearch.text(), lastSearch.mode(), lastSearch.pageIndex(), lastSearch.requestId());
         }
     }
 
@@ -324,8 +410,10 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         return totalEntryCount;
     }
 
-    public boolean isEnabled(int index) {
-        return index >= 0 && index < entryEnabledStates.size() && entryEnabledStates.get(index);
+    /** Rule outcome of the visible tile at {@code index}, or null when out of range. */
+    @Nullable
+    public TileState tileState(int index) {
+        return index >= 0 && index < tileStates.size() ? tileStates.get(index) : null;
     }
 
     public boolean isAllSelected() {
@@ -348,100 +436,187 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
             return toggleOption(player, optionIndex);
         }
 
-        // The client only needs an optimistic update for the visible page. Its complete
-        // selection is intentionally not sent in the open-screen packet; the authoritative
-        // copy remains in this server-side menu and every search page includes enabled bits.
+        // The client only needs an optimistic update for the visible page. Its manual states are
+        // intentionally not sent in the open-screen packet; the authoritative copy remains in
+        // this server-side menu and every search page includes the tile states.
         if (player.level().isClientSide()) {
             return clickClientEntry(id);
         }
+        if (!isSelectable(stack())) {
+            return false;
+        }
 
-        AggregatePatternSelection updated;
-        if (id == SELECT_ALL) {
-            updated = filteredView
-                    ? selection.withEnabled(bulkPatternIds(player), true)
-                    : AggregatePatternSelection.ALL_ENABLED;
-        } else if (id == DESELECT_ALL) {
-            updated = filteredView
-                    ? selection.withEnabled(bulkPatternIds(player), false)
-                    : AggregatePatternSelection.NONE_ENABLED;
+        AggregatePatternRules updated;
+        if (id == RESET_MANUAL) {
+            updated = filteredView ? rules.withoutManual(searchHitIds()) : rules.withoutAllManual();
         } else if (id >= 0 && id < entries.size()) {
-            updated = selection.toggled(entries.get(id).patternId());
+            updated = cycledManual(entries.get(id).patternId());
         } else {
             return false;
         }
-
-        if (id == SELECT_ALL || id == DESELECT_ALL) {
-            boolean enabled = id == SELECT_ALL;
-            entryEnabledStates = entries.stream().map(ignored -> enabled).toList();
-            selectedEntryCount = enabled ? totalEntryCount : 0;
-        } else {
-            List<Boolean> updatedStates = new ArrayList<>(entryEnabledStates);
-            boolean enabled = !updatedStates.get(id);
-            updatedStates.set(id, enabled);
-            entryEnabledStates = List.copyOf(updatedStates);
-            selectedEntryCount = io.github.langqi99.aeallpattern.util.CompatMath.clamp(selectedEntryCount + (enabled ? 1 : -1), 0, totalEntryCount);
-        }
-
-        ItemStack stack = stack();
-        if (!isSelectable(stack)) {
-            return false;
-        }
-        AggregatePatternRef ref = ModDataComponents.getAggregatePattern(stack);
-        if (ref != null && player instanceof ServerPlayer serverPlayer) {
-            List<String> currentPatternIds = AggregatePatternLibrary.get(serverPlayer.server)
-                    .recipes(serverPlayer.server, ref.libraryId())
-                    .orElseGet(List::of).stream()
-                    .map(AggregateRecipe::patternId)
-                    .toList();
-            updated = updated.reconciled(currentPatternIds);
-        }
-        if (updated.isAllEnabled()) {
-            ModDataComponents.clearAggregatePatternSelection(stack);
-        } else {
-            ModDataComponents.setAggregatePatternSelection(stack, updated);
-        }
-        player.getInventory().setChanged();
-        selection = updated;
-        // The selection is part of the analysis input, so counters and marks follow it.
-        refreshFilterState();
-        broadcastChanges();
+        applyRules(updated);
         return true;
+    }
+
+    /** FOLLOW becomes the state the rules would not give; any forced state returns to FOLLOW. */
+    private AggregatePatternRules cycledManual(String patternId) {
+        if (rules.manualState(patternId) != ManualState.FOLLOW) {
+            return rules.withManual(patternId, ManualState.FOLLOW);
+        }
+        AggregateRecipe recipe = catalogById().get(patternId);
+        CompiledRules compiled = CompiledRules.of(rules);
+        boolean byRules = recipe == null || RuleEvaluator.wouldPublishByRules(
+                patternId, rules, index -> compiled.matches(index, recipe));
+        return rules.withManual(patternId, byRules ? ManualState.FORCED_OFF : ManualState.FORCED_ON);
     }
 
     private boolean clickClientEntry(int id) {
-        if (id == SELECT_ALL || id == DESELECT_ALL) {
-            boolean enabled = id == SELECT_ALL;
-            entryEnabledStates = entries.stream().map(ignored -> enabled).toList();
-            selectedEntryCount = enabled ? totalEntryCount : 0;
-            return true;
+        if (id == RESET_MANUAL) {
+            return true; // the server answers with refreshed pages
         }
-        if (id < 0 || id >= entries.size()) {
+        if (id < 0 || id >= entries.size() || id >= tileStates.size()) {
             return false;
         }
-        List<Boolean> updatedStates = new ArrayList<>(entryEnabledStates);
-        boolean enabled = !updatedStates.get(id);
-        updatedStates.set(id, enabled);
-        entryEnabledStates = List.copyOf(updatedStates);
+        List<TileState> updatedStates = new ArrayList<>(tileStates);
+        boolean published = !updatedStates.get(id).published();
+        updatedStates.set(id, updatedStates.get(id).withPublished(published));
+        tileStates = List.copyOf(updatedStates);
         selectedEntryCount = io.github.langqi99.aeallpattern.util.CompatMath.clamp(
-                selectedEntryCount + (enabled ? 1 : -1), 0, totalEntryCount);
+                selectedEntryCount + (published ? 1 : -1), 0, totalEntryCount);
         return true;
     }
 
-    private List<String> bulkPatternIds(Player player) {
-        if (!filteredView || player.level().isClientSide() || !(player instanceof ServerPlayer serverPlayer)) {
-            return entries.stream().map(Entry::patternId).toList();
-        }
-        AggregatePatternRef ref = ModDataComponents.getAggregatePattern(stack());
-        if (ref == null) {
-            return List.of();
-        }
-        List<AggregateRecipe> recipes = AggregatePatternLibrary.get(serverPlayer.server)
-                .recipes(serverPlayer.server, ref.libraryId())
-                .orElseGet(List::of);
-        return AggregatePatternSearch.filterRecipes(recipes, currentSearchText, currentSearchMode, Integer.MAX_VALUE)
+    /** Ids of every catalog recipe matching the current search, across all result pages. */
+    private List<String> searchHitIds() {
+        return AggregatePatternSearch.filterRecipes(catalog(), currentSearchText, currentSearchMode, Integer.MAX_VALUE)
                 .stream()
                 .map(AggregateRecipe::patternId)
                 .toList();
+    }
+
+    /** Server side: applies one edit to the rule list and answers with a fresh rules sync. */
+    public void editRule(ServerPlayer player, AggregateRuleEditPayload edit) {
+        if (player.level().isClientSide() || !isSelectable(stack())) {
+            return;
+        }
+        int index = edit.index();
+        AggregatePatternRules updated = switch (edit.op()) {
+            case ADD -> edit.rule() == null ? rules : rules.withRuleAdded(edit.rule());
+            case REPLACE -> edit.rule() == null ? rules : rules.withRuleReplaced(index, edit.rule());
+            case DELETE -> rules.withRuleRemoved(index);
+            case MOVE_UP -> rules.withRuleMoved(index, -1);
+            case MOVE_DOWN -> rules.withRuleMoved(index, 1);
+        };
+        if (updated != rules) {
+            applyRules(updated);
+        }
+        sendRulesSync(player);
+    }
+
+    /** Server side: sets the own options of one catalog recipe; unknown ids are ignored. */
+    public void setRecipeOptions(ServerPlayer player, String patternId, OptionOverrides overrides) {
+        if (player.level().isClientSide() || !isSelectable(stack()) || overrides == null
+                || !catalogById().containsKey(patternId)) {
+            return;
+        }
+        applyRules(rules.withRecipeOptions(patternId, overrides));
+    }
+
+    /** Server side: answers how many catalog recipes a rule query would match; -1 for an invalid query. */
+    public int previewRule(ServerPlayer player, UUID requestId, String query, AggregateSearchMode scope) {
+        int count = ruleMatchCount(query, scope);
+        BindingNetwork.sendToPlayer(player, new AggregateRulePreviewResultPayload(requestId, count));
+        return count;
+    }
+
+    /** Server side: sends the rule list with the catalog match count of every rule. */
+    public void sendRulesSync(ServerPlayer player) {
+        List<Integer> counts = new ArrayList<>(rules.rules().size());
+        for (RecipeRule rule : rules.rules()) {
+            counts.add(ruleMatchCount(rule.query(), rule.scope()));
+        }
+        BindingNetwork.sendToPlayer(player, new AggregateRulesSyncPayload(rules.rules(), counts));
+    }
+
+    private int ruleMatchCount(@Nullable String query, @Nullable AggregateSearchMode scope) {
+        if (query == null || query.isBlank() || query.length() > RecipeRule.MAX_QUERY_LENGTH || scope == null) {
+            return -1;
+        }
+        return AggregatePatternSearch.filterRecipes(catalog(), query, scope, Integer.MAX_VALUE).size();
+    }
+
+    /**
+     * Server side, after every mutation: stores the reconciled rules on the held item (only the
+     * rules key), refreshes counters and marks, and re-issues the last search.
+     */
+    private void applyRules(AggregatePatternRules updated) {
+        ItemStack stack = stack();
+        if (!isSelectable(stack)) {
+            return;
+        }
+        rules = updated.reconciled(catalogById().keySet());
+        if (rules.isEmpty()) {
+            ModDataComponents.clearAggregatePatternRules(stack);
+        } else {
+            ModDataComponents.setAggregatePatternRules(stack, rules);
+        }
+        inventory.setChanged();
+        // The rules are part of the analysis input, so counters and marks follow them.
+        boolean reissued = refreshFilterState();
+        if (!reissued) {
+            if (lastSearch != null && inventory.player instanceof ServerPlayer player) {
+                reissueLastSearch(player);
+            } else {
+                tileStates = computeTileStates(entries, catalogById());
+                selectedEntryCount = (int) tileStates.stream().filter(TileState::published).count();
+            }
+        }
+        broadcastChanges();
+    }
+
+    private List<TileState> computeTileStates(List<Entry> entries, Map<String, AggregateRecipe> recipes) {
+        CompiledRules compiled = CompiledRules.of(rules);
+        AggregatePatternOptions base = currentOptions();
+        List<TileState> states = new ArrayList<>(entries.size());
+        for (Entry entry : entries) {
+            AggregateRecipe recipe = recipes.get(entry.patternId());
+            if (recipe == null) {
+                ManualState manual = rules.manualState(entry.patternId());
+                states.add(TileState.of(manual != ManualState.FORCED_OFF, manual, -1,
+                        rules.recipeOptions().get(entry.patternId())));
+            } else {
+                states.add(tileState(entry.patternId(), compiled.resolve(recipe, base)));
+            }
+        }
+        return List.copyOf(states);
+    }
+
+    private TileState tileState(String patternId, RuleEvaluator.Resolution resolution) {
+        return new TileState(resolution.published(), rules.manualState(patternId), resolution.decider(),
+                resolution.ruleIndex(), rules.recipeOptions().get(patternId));
+    }
+
+    /** Server side: the complete recipe catalog of the held pattern; empty on the client. */
+    private List<AggregateRecipe> catalog() {
+        ItemStack stack = stack();
+        MinecraftServer server = inventory.player.level().getServer();
+        if (server == null || !isSelectable(stack)) {
+            return List.of();
+        }
+        AggregatePatternRef ref = ModDataComponents.getAggregatePattern(stack);
+        if (ref == null) {
+            return List.of();
+        }
+        return AggregatePatternLibrary.get(server).recipes(server, ref.libraryId()).orElseGet(List::of);
+    }
+
+    private Map<String, AggregateRecipe> catalogById() {
+        List<AggregateRecipe> recipes = catalog();
+        Map<String, AggregateRecipe> byId = new HashMap<>(Math.max(16, recipes.size() * 2));
+        for (AggregateRecipe recipe : recipes) {
+            byId.putIfAbsent(recipe.patternId(), recipe);
+        }
+        return byId;
     }
 
     private boolean toggleOption(Player player, int optionIndex) {

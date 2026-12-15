@@ -47,18 +47,20 @@ public final class AggregatePatternItem extends Item {
                 .recipes(player.server, ref.libraryId())
                 .orElseGet(List::of);
         List<String> currentIds = recipes.stream().map(AggregateRecipe::patternId).toList();
-        // Loading migrates the legacy selection key into the rules key; the menu still takes a selection.
-        final AggregatePatternSelection finalSelection = AggregatePatternRulesStore
-                .load(stack, currentIds)
-                .legacySelection(currentIds);
+        // Loading migrates the legacy selection key into the rules key.
+        final AggregatePatternRules rules = AggregatePatternRulesStore.load(stack, currentIds);
         player.getInventory().setChanged();
         NetworkHooks.openScreen(
                 player,
                 new SimpleMenuProvider(
                         (id, inventory, ignored) -> new AggregatePatternSelectionMenu(
-                                id, inventory, hand, List.of(), finalSelection),
+                                id, inventory, hand, List.of(), rules),
                         Component.translatable("gui.aeallpattern.aggregate_management.title")),
                 data -> data.writeEnum(hand));
+        // Sent after the open-screen packet, so the client menu exists when it arrives.
+        if (player.containerMenu instanceof AggregatePatternSelectionMenu menu) {
+            menu.sendRulesSync(player);
+        }
     }
 
     @Override

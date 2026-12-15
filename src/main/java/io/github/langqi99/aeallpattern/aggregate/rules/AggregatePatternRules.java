@@ -27,6 +27,8 @@ public record AggregatePatternRules(
         Map<String, OptionOverrides> recipeOptions) {
     public static final int MAX_RULES = 32;
     public static final int MAX_ID_LENGTH = AggregatePatternSelection.MAX_ID_LENGTH;
+    /** Upper bound for decoded manual states and per-recipe options, each. */
+    public static final int MAX_STREAM_ENTRIES = 16384;
 
     public static final AggregatePatternRules EMPTY =
             new AggregatePatternRules(List.of(), Map.of(), Map.of());
@@ -297,7 +299,7 @@ public record AggregatePatternRules(
             rules.add(RecipeRule.STREAM_CODEC.decode(buffer));
         }
         int manualCount = buffer.readVarInt();
-        if (manualCount < 0) {
+        if (manualCount < 0 || manualCount > MAX_STREAM_ENTRIES) {
             throw new IllegalArgumentException("invalid aggregate pattern manual count: " + manualCount);
         }
         Map<String, Boolean> manual = new LinkedHashMap<>();
@@ -305,7 +307,7 @@ public record AggregatePatternRules(
             manual.put(buffer.readUtf(MAX_ID_LENGTH), buffer.readBoolean());
         }
         int optionCount = buffer.readVarInt();
-        if (optionCount < 0) {
+        if (optionCount < 0 || optionCount > MAX_STREAM_ENTRIES) {
             throw new IllegalArgumentException("invalid aggregate pattern option count: " + optionCount);
         }
         Map<String, OptionOverrides> options = new LinkedHashMap<>();

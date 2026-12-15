@@ -94,7 +94,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     private UUID pendingRequestId;
     private boolean searchPending;
     private final Map<Integer, List<AggregatePatternSelectionMenu.Entry>> pendingPages = new HashMap<>();
-    private final Map<Integer, List<Boolean>> pendingEnabledStates = new HashMap<>();
+    private final Map<Integer, List<AggregatePatternSelectionMenu.TileState>> pendingTileStates = new HashMap<>();
     private int currentResultPage;
     private int resultPageCount = 1;
     private boolean initialPageRequested;
@@ -393,9 +393,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         if (searchDirty || searchPending || minecraft == null || minecraft.player == null || minecraft.gameMode == null) {
             return;
         }
-        int id = menu.isAllSelected()
-                ? AggregatePatternSelectionMenu.DESELECT_ALL
-                : AggregatePatternSelectionMenu.SELECT_ALL;
+        int id = AggregatePatternSelectionMenu.RESET_MANUAL;
         menu.clickMenuButton(minecraft.player, id);
         minecraft.gameMode.handleInventoryButtonClick(menu.containerId, id);
         clampScroll();
@@ -487,7 +485,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         pendingRequestId = UUID.randomUUID();
         searchPending = true;
         pendingPages.clear();
-        pendingEnabledStates.clear();
+        pendingTileStates.clear();
         updatePageButtons();
         updateAllButton();
         BindingNetwork.sendToServer(new AggregateSearchPayload(
@@ -501,23 +499,23 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
             return; // stale response from an earlier query
         }
         pendingPages.put(payload.chunkIndex(), payload.entries());
-        pendingEnabledStates.put(payload.chunkIndex(), payload.enabledStates());
+        pendingTileStates.put(payload.chunkIndex(), payload.tileStates());
         if (pendingPages.size() < payload.chunkCount()) {
             return;
         }
         List<AggregatePatternSelectionMenu.Entry> flat = new ArrayList<>(payload.chunkCount() * 64);
-        List<Boolean> enabledStates = new ArrayList<>(payload.chunkCount() * 64);
+        List<AggregatePatternSelectionMenu.TileState> tileStates = new ArrayList<>(payload.chunkCount() * 64);
         for (int index = 0; index < payload.chunkCount(); index++) {
             flat.addAll(pendingPages.get(index));
-            enabledStates.addAll(pendingEnabledStates.get(index));
+            tileStates.addAll(pendingTileStates.get(index));
         }
         pendingPages.clear();
-        pendingEnabledStates.clear();
+        pendingTileStates.clear();
         currentResultPage = payload.resultPageIndex();
         resultPageCount = payload.resultPageCount();
         menu.updateEntries(
                 flat,
-                enabledStates,
+                tileStates,
                 searchBox != null && !searchBox.getValue().isBlank(),
                 payload.totalResults(),
                 payload.selectedResults());
@@ -655,7 +653,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
             int cellX = leftPos + GRID_LEFT + col * SLOT_PITCH;
             int cellY = topPos + GRID_TOP + row * SLOT_PITCH;
             AggregatePatternSelectionMenu.Entry entry = entries.get(entryIndex);
-            boolean enabled = menu.isEnabled(entryIndex);
+            boolean enabled = isPublished(entryIndex);
             boolean hovered = slotIndex == hoveredSlot;
 
             int fill = enabled
@@ -734,6 +732,11 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
                         : Icon.TOOLBAR_BUTTON_BACKGROUND;
         background.getBlitter().dest(x, y, SIDE_TAB_WIDTH, SIDE_TAB_HEIGHT).blit(graphics);
         icon.getBlitter().dest(x + 2, y + 3, 18, 18).blit(graphics);
+    }
+
+    private boolean isPublished(int entryIndex) {
+        AggregatePatternSelectionMenu.TileState state = menu.tileState(entryIndex);
+        return state != null && state.published();
     }
 
     private void updateAllButton() {
@@ -815,10 +818,10 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
             lines.add(Component.literal("  +" + (entry.outputs().size() - 5))
                     .withStyle(ChatFormatting.DARK_GRAY));
         }
-        lines.add(Component.translatable(menu.isEnabled(entryIndex)
+        lines.add(Component.translatable(isPublished(entryIndex)
                         ? "gui.aeallpattern.aggregate_selection.selected"
                         : "gui.aeallpattern.aggregate_selection.unselected")
-                .withStyle(menu.isEnabled(entryIndex) ? ChatFormatting.AQUA : ChatFormatting.DARK_GRAY));
+                .withStyle(isPublished(entryIndex) ? ChatFormatting.AQUA : ChatFormatting.DARK_GRAY));
         if (entry.excludedBy() != null) {
             lines.add(Component.translatable("gui.aeallpattern.selection.excluded_by."
                             + entry.excludedBy().name().toLowerCase(java.util.Locale.ROOT))
