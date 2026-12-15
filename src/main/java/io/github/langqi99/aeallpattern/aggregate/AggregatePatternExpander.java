@@ -13,6 +13,10 @@ import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilter;
 import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilterResult;
 import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilterSettings;
 import io.github.langqi99.aeallpattern.aggregate.filter.RecipeShape;
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRulesStore;
+import io.github.langqi99.aeallpattern.aggregate.rules.CompiledRules;
+import io.github.langqi99.aeallpattern.aggregate.rules.RuleEvaluator;
 import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
 import io.github.langqi99.aeallpattern.recipe.RecipeIndexService;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
@@ -108,7 +112,8 @@ public final class AggregatePatternExpander {
             net.minecraft.server.level.ServerLevel level,
             List<AggregateRecipe> recipes,
             AggregatePatternOptions options,
-            AggregatePatternSelection selection,
+            CompiledRules rules,
+            String virtualIdSuffix,
             CacheKey key,
             Map<CacheKey, Expansion> cache) {
     }
@@ -118,7 +123,8 @@ public final class AggregatePatternExpander {
         final long recipeGeneration;
         final net.minecraft.server.level.ServerLevel level;
         final AggregatePatternOptions options;
-        final AggregatePatternSelection selection;
+        final CompiledRules rules;
+        final String virtualIdSuffix;
         final List<AggregateRecipe> recipes;
         final List<IPatternDetails> partial = new ArrayList<>();
         /** Source recipe of each {@link #partial} child, for the recipe set filters on completion. */
@@ -131,7 +137,8 @@ public final class AggregatePatternExpander {
             this.recipeGeneration = RecipeIndexService.generation();
             this.level = context.level();
             this.options = context.options();
-            this.selection = context.selection();
+            this.rules = context.rules();
+            this.virtualIdSuffix = context.virtualIdSuffix();
             this.recipes = context.recipes();
         }
     }
@@ -177,33 +184,44 @@ public final class AggregatePatternExpander {
         AggregatePatternOptions savedOptions =
                 ModDataComponents.getAggregatePatternOptions(aggregateStack);
         AggregatePatternOptions options = savedOptions == null ? AggregatePatternOptions.DEFAULT : savedOptions;
-        AggregatePatternSelection selection =
-                ModDataComponents.getAggregatePatternSelection(aggregateStack);
-        if (selection != null) {
-            AggregatePatternSelection reconciled = selection.reconciled(
-                    recipes.stream().map(AggregateRecipe::patternId).toList());
-            // Catalogs are refreshed independently of their physical item copies. Normalize
-            // the component on first real use as well as when the management menu opens, so
-            // deleted ids do not remain in provider inventories forever and the item always
-            // keeps the smaller of the enabled/disabled id sets.
-            if (!reconciled.equals(selection)) {
-                if (reconciled.isAllEnabled()) {
-                    ModDataComponents.clearAggregatePatternSelection(aggregateStack);
-                } else {
-                    ModDataComponents.setAggregatePatternSelection(aggregateStack, reconciled);
-                }
-            }
-            selection = reconciled;
+        // The store migrates a legacy selection and reconciles stored rules with the catalog.
+        // Plain patterns skip it, so they never build the id list.
+        List<String> currentIds = null;
+        AggregatePatternRules rules = AggregatePatternRules.EMPTY;
+        if (ModDataComponents.hasAggregatePatternRules(aggregateStack)
+                || ModDataComponents.hasAggregatePatternSelection(aggregateStack)) {
+            currentIds = recipes.stream().map(AggregateRecipe::patternId).toList();
+            rules = AggregatePatternRulesStore.load(aggregateStack, currentIds);
         }
+        CompiledRules compiled = CompiledRules.of(rules);
+        String virtualIdSuffix = virtualIdSuffix(rules, compiled, currentIds);
 
-        int selectionHash = selection == null || selection.isAllEnabled() ? 0 : selection.hashCode();
+        int selectionHash = rules.isEmpty() ? 0 : compiled.stableHash();
         CacheKey key = new CacheKey(
                 ref.libraryId(), RecipeIndexService.generation(),
                 AggregatePatternLibrary.get(server).find(ref.libraryId())
                         .map(AggregatePatternLibrary.Entry::contentHash).orElse("missing"),
                 recipes.size(), options.flags(), selectionHash);
         Map<CacheKey, Expansion> cache = expansionCache(server);
-        return new ExpansionContext(ref, serverLevel, recipes, options, selection, key, cache);
+        return new ExpansionContext(ref, serverLevel, recipes, options, compiled, virtualIdSuffix, key, cache);
+    }
+
+    /**
+     * Pattern-wide part of every child's virtual id. Folding the rules into it makes providers
+     * observe rule changes the same way they observe option-flag changes. Patterns with manual
+     * states only keep the legacy selection suffix, so migrated patterns publish byte-identical
+     * virtual ids and running crafting jobs keep their patterns.
+     */
+    private static String virtualIdSuffix(
+            AggregatePatternRules rules, CompiledRules compiled, List<String> currentIds) {
+        if (rules.isEmpty()) {
+            return "";
+        }
+        if (rules.hasRulesOrOptions()) {
+            return ":rules=" + Integer.toUnsignedString(compiled.stableHash(), 16);
+        }
+        AggregatePatternSelection legacy = rules.legacySelection(currentIds);
+        return legacy.isAllEnabled() ? "" : ":sel=" + Integer.toUnsignedString(legacy.hashCode(), 16);
     }
 
     private static Map<CacheKey, Expansion> expansionCache(MinecraftServer server) {
@@ -218,23 +236,26 @@ public final class AggregatePatternExpander {
         });
     }
 
-    /** One child expansion shared by both the synchronous and the scheduled path. */
+    /**
+     * One child expansion shared by both the synchronous and the scheduled path; {@code null}
+     * when the rules do not publish the recipe or it cannot be expanded.
+     */
     private static IPatternDetails expandOne(
             AggregateRecipe recipe,
             AggregatePatternOptions options,
-            AggregatePatternSelection selection,
+            CompiledRules rules,
+            String virtualIdSuffix,
             net.minecraft.server.level.ServerLevel level) {
-        if (selection != null && !selection.isEnabled(recipe.patternId())) {
-            return null;
-        }
-        // Folding the selection into the virtual id makes providers observe selection
-        // changes the same way they observe option-flag changes.
-        String virtualIdPrefix = "aggregate:" + recipe.patternId();
-        if (selection != null && !selection.isAllEnabled()) {
-            virtualIdPrefix += ":sel=" + Integer.toUnsignedString(selection.hashCode(), 16);
-        }
         try {
-            return expandRecipe(recipe, options, level, virtualIdPrefix);
+            AggregatePatternOptions effective = options;
+            if (!rules.isEmpty()) {
+                RuleEvaluator.Resolution resolution = rules.resolve(recipe, options);
+                if (!resolution.published()) {
+                    return null;
+                }
+                effective = resolution.options();
+            }
+            return expandRecipe(recipe, effective, level, "aggregate:" + recipe.patternId() + virtualIdSuffix);
         } catch (RuntimeException error) {
             AeAllPattern.LOGGER.debug(
                     "Failed to expand aggregate child {} as {}", recipe.recipeId(), recipe.kind(), error);
@@ -275,7 +296,8 @@ public final class AggregatePatternExpander {
             return children.isEmpty() ? FirstChild.NONE : new FirstChild(children.get(0), false);
         }
         for (AggregateRecipe recipe : context.recipes()) {
-            IPatternDetails details = expandOne(recipe, context.options(), context.selection(), context.level());
+            IPatternDetails details = expandOne(
+                    recipe, context.options(), context.rules(), context.virtualIdSuffix(), context.level());
             if (details != null) {
                 return new FirstChild(details, false);
             }
@@ -352,7 +374,8 @@ public final class AggregatePatternExpander {
         List<IPatternDetails> expanded = new ArrayList<>(context.recipes().size());
         List<AggregateRecipe> sources = new ArrayList<>(context.recipes().size());
         for (AggregateRecipe recipe : context.recipes()) {
-            IPatternDetails details = expandOne(recipe, context.options(), context.selection(), context.level());
+            IPatternDetails details = expandOne(
+                    recipe, context.options(), context.rules(), context.virtualIdSuffix(), context.level());
             if (details != null) {
                 expanded.add(details);
                 sources.add(recipe);
@@ -364,8 +387,9 @@ public final class AggregatePatternExpander {
     }
 
     /**
-     * Runs the recipe set rules over the published children (after selection and the per-recipe
-     * filters) and drops the excluded ones. With every rule off the children pass through untouched.
+     * Runs the recipe set rules over the published children (after the recipe rules and the
+     * per-recipe filters) and drops the excluded ones. With every rule off the children pass
+     * through untouched.
      */
     private static Expansion applyRecipeFilters(
             List<AggregateRecipe> sources, List<IPatternDetails> children, AggregatePatternOptions options) {
@@ -475,7 +499,7 @@ public final class AggregatePatternExpander {
             while (job.cursor < job.recipes.size() && steps < SCHEDULED_MAX_STEPS_PER_TICK) {
                 AggregateRecipe recipe = job.recipes.get(job.cursor++);
                 steps++;
-                IPatternDetails details = expandOne(recipe, job.options, job.selection, job.level);
+                IPatternDetails details = expandOne(recipe, job.options, job.rules, job.virtualIdSuffix, job.level);
                 if (details != null) {
                     job.partial.add(details);
                     job.partialSources.add(recipe);

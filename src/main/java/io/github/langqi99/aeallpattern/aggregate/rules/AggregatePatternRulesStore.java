@@ -10,8 +10,9 @@ public final class AggregatePatternRulesStore {
     }
 
     /**
-     * Returns the reconciled rules of {@code stack}. A stored rules value is reconciled; otherwise
-     * a legacy selection is migrated and its key cleared. The result is written back only when it
+     * Returns the reconciled rules of {@code stack}. A stored rules value is reconciled and wins
+     * over a legacy selection, whose key is then cleared; otherwise a legacy selection is
+     * migrated and its key cleared. The result is written back only when it
      * differs from what is stored, and nothing is stored for an empty result.
      */
     public static AggregatePatternRules load(ItemStack stack, Collection<String> currentIds) {
@@ -19,6 +20,10 @@ public final class AggregatePatternRulesStore {
         AggregatePatternRules result;
         if (stored != null) {
             result = stored.reconciled(currentIds);
+            // Stored rules win over a legacy key written next to them; drop the stale key.
+            if (ModDataComponents.hasAggregatePatternSelection(stack)) {
+                ModDataComponents.clearAggregatePatternSelection(stack);
+            }
         } else if (ModDataComponents.hasAggregatePatternSelection(stack)) {
             result = AggregatePatternRules.migrate(
                     ModDataComponents.getAggregatePatternSelection(stack), currentIds);

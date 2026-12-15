@@ -40,6 +40,9 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelectionMenu;
 import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
 import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRulesStore;
 import io.github.langqi99.aeallpattern.aggregate.rules.ManualState;
+import io.github.langqi99.aeallpattern.aggregate.rules.OptionOverrides;
+import io.github.langqi99.aeallpattern.aggregate.rules.RecipeRule;
+import io.github.langqi99.aeallpattern.aggregate.rules.RuleAction;
 import io.github.langqi99.aeallpattern.network.AggregateSearchResultPayload;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSearch;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
@@ -2363,9 +2366,12 @@ public final class CoreGameTests {
 
         assertValueEqual(helper, AggregatePatternExpander.expand(aggregate, helper.getLevel()).size(), 1,
                 "new recipes unexpectedly became selected for an enabled-only aggregate");
-        var stored = ModDataComponents.getAggregatePatternSelection(aggregate);
-        helper.assertTrue(stored != null && stored.inverted() && stored.ids().equals(List.of("keep-a")),
-                "physical aggregate did not persist the compact enabled-only recipe id set");
+        // Expansion migrates the legacy selection against the refreshed catalog.
+        helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate),
+                "expansion did not migrate the legacy selection");
+        var stored = ModDataComponents.getAggregatePatternRules(aggregate);
+        helper.assertTrue(stored != null && stored.manual().equals(Map.of("keep-a", true, "keep-c", false, "add-d", false)),
+                "physical aggregate did not persist the enabled-only selection as manual states: " + stored);
         helper.succeed();
     }
 
@@ -2394,11 +2400,149 @@ public final class CoreGameTests {
         helper.assertTrue(second.equals(first), "second load returned a different value");
         helper.assertTrue(aggregate.getTag().equals(before), "second load rewrote the stack tag");
 
+        // A legacy key written next to existing rules (e.g. by an older menu) loses and is cleared.
+        ModDataComponents.setAggregatePatternSelection(aggregate, new AggregatePatternSelection(false, List.of("c")));
+        AggregatePatternRules third = AggregatePatternRulesStore.load(aggregate, ids);
+        helper.assertTrue(third.equals(first), "legacy key next to rules overrode the stored rules");
+        helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate),
+                "legacy key next to rules was not cleared");
+
         ItemStack untouched = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
         ModDataComponents.setAggregatePattern(untouched, ref);
         helper.assertTrue(AggregatePatternRulesStore.load(untouched, ids).isEmpty(), "plain stack did not load as empty");
         helper.assertFalse(ModDataComponents.hasAggregatePatternRules(untouched), "empty rules were stored");
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void migratedInvertedSelectionKeepsVirtualIds(GameTestHelper helper) {
+        var level = helper.getLevel();
+        List<AggregateRecipe> recipes = List.of(
+                libraryRefreshRecipe("a", Items.IRON_INGOT),
+                libraryRefreshRecipe("b", Items.GOLD_INGOT),
+                libraryRefreshRecipe("c", Items.COPPER_INGOT));
+        ItemStack aggregate = rulesAggregate(helper, "rules_migrate_machine", recipes);
+        AggregatePatternSelection selection = new AggregatePatternSelection(true, List.of("a"));
+        ModDataComponents.setAggregatePatternSelection(aggregate, selection);
+
+        // Virtual ids exactly as the pre-rules expander published them for this selection.
+        Set<String> legacyIds = new HashSet<>();
+        for (AggregateRecipe recipe : recipes) {
+            if (selection.isEnabled(recipe.patternId())) {
+                String prefix = "aggregate:" + recipe.patternId()
+                        + ":sel=" + Integer.toUnsignedString(selection.hashCode(), 16);
+                legacyIds.add(virtualId(AggregatePatternExpander.expandRecipe(
+                        recipe, AggregatePatternOptions.DEFAULT, level, prefix)));
+            }
+        }
+        AggregatePatternExpander.clearCaches();
+
+        List<IPatternDetails> children = AggregatePatternExpander.expand(aggregate, level);
+        helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate), "expand did not migrate");
+        helper.assertTrue(ModDataComponents.hasAggregatePatternRules(aggregate), "expand did not store rules");
+        assertValueEqual(helper, new HashSet<>(virtualIds(children)), legacyIds,
+                "migrated inverted selection changed the published virtual ids");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void excludeRuleRemovesMatchingChildren(GameTestHelper helper) {
+        var level = helper.getLevel();
+        ItemStack aggregate = rulesAggregate(helper, "rules_exclude_machine", List.of(
+                libraryRefreshRecipe("iron", Items.IRON_INGOT),
+                libraryRefreshRecipe("certus", AEItems.CERTUS_QUARTZ_CRYSTAL.asItem()),
+                libraryRefreshRecipe("gold", Items.GOLD_INGOT)));
+        int original = AggregatePatternExpander.expand(aggregate, level).size();
+        assertValueEqual(helper, original, 3, "aggregate without rules must publish every child");
+
+        ModDataComponents.setAggregatePatternRules(aggregate, AggregatePatternRules.EMPTY.withRuleAdded(
+                new RecipeRule("@minecraft", AggregateSearchMode.OUTPUTS, RuleAction.EXCLUDE, OptionOverrides.NONE)));
+        List<IPatternDetails> excluded = AggregatePatternExpander.expand(aggregate, level);
+        long minecraftChildren = excluded.stream()
+                .filter(child -> child.getPrimaryOutput().what().getId().getNamespace().equals("minecraft"))
+                .count();
+        assertValueEqual(helper, minecraftChildren, 0L, "exclude rule kept a minecraft child");
+        assertValueEqual(helper, excluded.size(), 1, "exclude rule removed a non-matching child");
+
+        ModDataComponents.clearAggregatePatternRules(aggregate);
+        assertValueEqual(helper, AggregatePatternExpander.expand(aggregate, level).size(), original,
+                "removing the rule did not restore every child");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void optionRuleChangesOnlyMatchingChild(GameTestHelper helper) {
+        var level = helper.getLevel();
+        List<AggregateRecipe> recipes = List.of(
+                libraryRefreshRecipe("iron", Items.IRON_INGOT),
+                libraryRefreshRecipe("gold", Items.GOLD_INGOT),
+                libraryRefreshRecipe("copper", Items.COPPER_INGOT));
+        ItemStack aggregate = rulesAggregate(helper, "rules_option_machine", recipes);
+        OptionOverrides ignoreInputNbt = OptionOverrides.NONE.with(13, true);
+        ModDataComponents.setAggregatePatternRules(aggregate, AggregatePatternRules.EMPTY.withRuleAdded(
+                new RecipeRule("=gold_ingot", AggregateSearchMode.OUTPUTS, RuleAction.SET_OPTIONS, ignoreInputNbt)));
+
+        List<IPatternDetails> children = AggregatePatternExpander.expand(aggregate, level);
+        assertValueEqual(helper, children.size(), 3, "option rule changed the published child count");
+        AggregatePatternOptions base = AggregatePatternOptions.DEFAULT;
+        for (int index = 0; index < recipes.size(); index++) {
+            AggregateRecipe recipe = recipes.get(index);
+            String published = virtualId(children.get(index));
+            // Same pattern-wide prefix, pattern-wide options: what the child would be without the rule.
+            String prefix = published.substring(0, published.indexOf(":options="));
+            helper.assertTrue(prefix.contains(":rules="), "rules did not mark the virtual id prefix: " + published);
+            String withBaseOptions = virtualId(AggregatePatternExpander.expandRecipe(recipe, base, level, prefix));
+            if (recipe.patternId().equals("gold")) {
+                helper.assertFalse(published.equals(withBaseOptions), "matching child kept the pattern-wide options");
+                helper.assertTrue(published.contains(":options=" + ignoreInputNbt.applyTo(base).flags()),
+                        "matching child did not use the rule's options: " + published);
+            } else {
+                assertValueEqual(helper, published, withBaseOptions, "non-matching child changed its options");
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void ruleChangeRepublishes(GameTestHelper helper) {
+        var level = helper.getLevel();
+        ItemStack aggregate = rulesAggregate(helper, "rules_republish_machine", List.of(
+                libraryRefreshRecipe("iron", Items.IRON_INGOT),
+                libraryRefreshRecipe("gold", Items.GOLD_INGOT)));
+        List<IPatternDetails> before = AggregatePatternExpander.expand(aggregate, level);
+
+        ModDataComponents.setAggregatePatternRules(aggregate, AggregatePatternRules.EMPTY.withRuleAdded(new RecipeRule(
+                "@nosuchmod", AggregateSearchMode.OUTPUTS, RuleAction.SET_OPTIONS, OptionOverrides.NONE.with(13, true))));
+        List<IPatternDetails> after = AggregatePatternExpander.expand(aggregate, level);
+        helper.assertFalse(after == before, "adding a rule returned the cached expansion");
+        List<String> beforeIds = virtualIds(before);
+        for (String id : virtualIds(after)) {
+            helper.assertFalse(beforeIds.contains(id), "virtual id did not change after adding a rule: " + id);
+        }
+        helper.assertTrue(AggregatePatternExpander.expand(aggregate, level) == after,
+                "unchanged rules did not reuse the cached expansion");
+
+        ModDataComponents.clearAggregatePatternRules(aggregate);
+        assertValueEqual(helper, virtualIds(AggregatePatternExpander.expand(aggregate, level)), beforeIds,
+                "removing the rule did not restore the original virtual ids");
+        helper.succeed();
+    }
+
+    private static ItemStack rulesAggregate(GameTestHelper helper, String machine, List<AggregateRecipe> recipes) {
+        var server = helper.getLevel().getServer();
+        AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(
+                server, new ResourceLocation("aeallpattern", machine), "block.aeallpattern." + machine, recipes);
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+        return aggregate;
+    }
+
+    private static String virtualId(IPatternDetails details) {
+        return ModDataComponents.getVirtualPatternId(details.getDefinition().toStack());
+    }
+
+    private static List<String> virtualIds(List<IPatternDetails> children) {
+        return children.stream().map(CoreGameTests::virtualId).toList();
     }
 
     private static AggregateRecipe libraryRefreshRecipe(String patternId, net.minecraft.world.item.Item output) {
@@ -3085,7 +3229,9 @@ public final class CoreGameTests {
                 player.getInventory(),
                 InteractionHand.MAIN_HAND,
                 AggregatePatternSelectionMenu.entriesFromRecipes(recipes),
-                ModDataComponents.getAggregatePatternSelectionOrDefault(aggregate));
+                // Same as AggregatePatternItem.openSelectionMenu: the expansion above migrated the selection.
+                AggregatePatternRulesStore.load(aggregate, recipes.stream().map(AggregateRecipe::patternId).toList())
+                        .legacySelection(recipes.stream().map(AggregateRecipe::patternId).toList()));
         helper.assertTrue(menu.stillValid(player), "owner could not open the selection menu");
         helper.assertTrue(menu.selectedCount() == 1, "selection menu counted the wrong enabled patterns");
 
@@ -3119,6 +3265,8 @@ public final class CoreGameTests {
                 "menu rejected deselect-all");
         helper.assertTrue(ModDataComponents.getAggregatePatternSelection(aggregate).isNoneEnabled(),
                 "deselect-all did not disable every pattern");
+        // Transitional until the menu writes rules (Task 6): its legacy key loses against stored rules.
+        ModDataComponents.clearAggregatePatternRules(aggregate);
         helper.assertTrue(AggregatePatternExpander.expand(aggregate, helper.getLevel()).isEmpty(),
                 "fully deselected aggregate still published patterns");
 
@@ -3132,6 +3280,7 @@ public final class CoreGameTests {
                 "menu rejected select-all");
         helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate),
                 "select-all did not remove the selection component");
+        ModDataComponents.clearAggregatePatternRules(aggregate); // transitional, see above
         assertValueEqual(helper, AggregatePatternExpander.expand(aggregate, helper.getLevel()).size(), 2,
                 "select-all did not restore every child pattern");
 
@@ -4293,10 +4442,14 @@ public final class CoreGameTests {
         var menu = filterSelectionMenu(player, aggregate, helper);
         menu.applySearch(player, "", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
         assertValueEqual(helper, menu.filterCounters().droppedReversible(), 1, "initial counters are wrong");
+        // Transitional until the menu writes rules (Task 6): its legacy key loses against the rules
+        // that the counter refresh migrated it into, so drop those after every click.
         menu.clickMenuButton(player, 0);
+        ModDataComponents.clearAggregatePatternRules(aggregate);
         menu.clickMenuButton(player, 2);
         assertValueEqual(helper, menu.filterCounters().droppedReversible(), 0,
                 "counters were not refreshed after deselecting both block recipes");
+        ModDataComponents.clearAggregatePatternRules(aggregate);
         menu.clickMenuButton(player, AggregatePatternSelectionMenu.SELECT_ALL);
         assertValueEqual(helper, menu.filterCounters().droppedReversible(), 1,
                 "counters were not refreshed after select-all");
