@@ -1,6 +1,8 @@
 package io.github.langqi99.aeallpattern.aggregate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
@@ -102,5 +104,18 @@ class AggregatePatternSearchQueryTest {
                         "wrapper query '" + query + "' key " + key);
             }
         }
+    }
+
+    @Test
+    void globIsAnchored() {
+        assertTrue(AggregatePatternSearch.globMatches("*/copper", "forge:ingots/copper"));
+        assertFalse(AggregatePatternSearch.globMatches("*/copper", "forge:ingots/copper_alloy"));
+        assertTrue(AggregatePatternSearch.globMatches("forge:*/iron", "forge:nuggets/iron"));
+        assertFalse(AggregatePatternSearch.globMatches("forge:*/iron", "c:nuggets/iron"));
+    }
+
+    @Test
+    void negatedOnlyQueryMatches() {
+        assertTrue(AggregatePatternSearch.matchesStack(AEItemKey.of(Items.IRON_INGOT), "!@mekanism"));
     }
 }

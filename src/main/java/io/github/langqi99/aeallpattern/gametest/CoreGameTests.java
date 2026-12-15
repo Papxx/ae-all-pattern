@@ -2405,6 +2405,18 @@ public final class CoreGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void aggregateSearchTagWildcardMatchesFamily(GameTestHelper helper) {
+        AEItemKey iron = AEItemKey.of(Items.IRON_INGOT); // in forge:ingots/iron
+        assertValueEqual(helper, AggregatePatternSearch.matchesStack(iron, "$*/iron"), true,
+                "$*/iron did not match the forge:ingots/iron family");
+        assertValueEqual(helper, AggregatePatternSearch.matchesStack(iron, "$*/iro"), false,
+                "$*/iro must be anchored at the end");
+        assertValueEqual(helper, AggregatePatternSearch.matchesStack(iron, "$ingots/ir"), true,
+                "tag token without * must keep substring semantics");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void aggregateSearchScopeSurvivesNetworkRoundTrip(GameTestHelper helper) {
         var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
         try {
