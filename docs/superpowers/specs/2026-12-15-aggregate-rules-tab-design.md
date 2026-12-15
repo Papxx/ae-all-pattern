@@ -150,3 +150,52 @@ The player picked A.
   max query length — reuse search max length 64).
 - Storage of the three tile states (as long as old NBT migrates as described).
 - Screen layout details within the existing GUI size and style.
+
+## Research findings (before planning)
+
+### Prior art (other mods)
+
+- **KubeJS recipe filters** (`event.remove({...})`): keys `output`, `input`, `mod`, `id`,
+  `type`; several keys AND, an array ORs, `not` negates. Same model as our token query
+  (AND + `!`), which confirms the "one query per rule, several rules OR for exclusion" shape.
+  KubeJS `mod` matches the *recipe's* namespace; our `@mod` matches the *item's* mod. Not
+  added here (see non-goals of this spec); possible follow-up token.
+- **AE2 Label View Cell** (1.20.1 Forge): tag whitelist/blacklist with *full-match* regex
+  (`minecraft:.*_wool`). Supports the anchored-wildcard call for `$` tokens with `*`.
+- **AE2 Mod ID View Cell**: mod-id black/whitelist with tab completion of mod ids. Completion
+  in the rule editor is a nice-to-have, not in scope.
+- **AE2 Tag Preferences** (github.com/Zatone0/AE2-Tag-Preferences): ordered preferences,
+  checked top to bottom, first valid wins; read-only audit shows "actual → preferred".
+  We keep "later rule wins" for options (reorderable list); the tile tooltip naming the
+  deciding rule plays the role of their audit.
+- **AEA-AEE Pattern Encoding Modifier** (github.com/REFactoryTeam/AEA): separate input and
+  output blacklists — matches our per-rule scope (Inputs / Outputs / All).
+- **Create attribute filter**: allow/deny list, match-any vs match-all. Our exclusion rules
+  are match-any (any rule excludes); a match-all mode is not needed because one query can AND
+  tokens.
+- **RecipeDisabler** (github.com/NerjalNosk/RecipeDisabler): regex over recipe ids, config-file
+  only, no counts — the missing live feedback is exactly what our match counts address.
+
+### Code facts the plan builds on
+
+- `AggregatePatternExpander.expandOne` is the single place where selection decides
+  publication; `expandRecipe` already caches per `(prefix, patternId, options.flags())`, so
+  per-recipe effective options fit the existing cache without a new layer.
+- The expansion `CacheKey` and the virtual id prefix carry a selection hash today; the
+  rules and manual states must be folded in the same way so providers republish.
+- Exclusion rules and per-recipe options are deterministic per recipe, so the scheduled
+  (partial) expansion may keep publishing partial lists when only these are active — unlike
+  the recipe set filters, which withhold partial lists.
+- `clickMenuButton` only carries an int; rule create/edit/delete/reorder and per-recipe
+  options need new C2S payloads (strings), and rule match counts need an S2C payload.
+  Pattern registration lives in `BindingNetwork.register()`.
+- The item tooltip (`AggregatePatternItem.enabledCount`) derives the published count from
+  the selection alone; with rules it cannot, so it must show manual-state counts or be
+  dropped when rules exist.
+- Selection migration needs the current catalog (for inverted lists); both places that
+  normalize today (`AggregatePatternItem.openSelectionMenu`, `Expander.resolveContext`) have it.
+- Linker bindings (`VirtualCraftingProvider`) use pattern-wide options only and are out of
+  scope.
+- Player-visible text: `en_us.json`, `de_de.json`, `zh_cn.json`; guide page
+  `guides/aeallpattern/guide/**/aggregate_patterns.md` needs the rules section.
+- Rule matching for bare-name tokens uses server-side display names (same as search today).
