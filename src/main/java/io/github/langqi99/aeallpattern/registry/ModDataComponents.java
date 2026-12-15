@@ -7,8 +7,10 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
 import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
 import io.github.langqi99.aeallpattern.binding.AnchorSelection;
+import java.util.ArrayDeque;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
@@ -21,6 +23,12 @@ public final class ModDataComponents {
     private static final String AGGREGATE_PATTERN_OPTIONS = "aggregate_pattern_options";
     private static final String AGGREGATE_PATTERN_SELECTION = "aggregate_pattern_selection";
     private static final String AGGREGATE_PATTERN_RULES = "aggregate_pattern_rules";
+
+    private static final int RULES_CACHE_SIZE = 32;
+    private static final ArrayDeque<DecodedRules> RULES_CACHE = new ArrayDeque<>(RULES_CACHE_SIZE);
+
+    private record DecodedRules(Tag source, @Nullable AggregatePatternRules value) {
+    }
 
     private ModDataComponents() {
     }
@@ -83,12 +91,59 @@ public final class ModDataComponents {
         remove(stack, AGGREGATE_PATTERN_SELECTION);
     }
 
+    /** The stored rules, or null when the key is absent or its value cannot be decoded. */
     public static @Nullable AggregatePatternRules getAggregatePatternRules(ItemStack stack) {
-        return read(stack, AGGREGATE_PATTERN_RULES, AggregatePatternRules.CODEC);
+        CompoundTag root = root(stack);
+        Tag tag = root == null ? null : root.get(AGGREGATE_PATTERN_RULES);
+        return tag == null ? null : decodeRules(tag);
     }
 
     public static void setAggregatePatternRules(ItemStack stack, AggregatePatternRules value) {
-        write(stack, AGGREGATE_PATTERN_RULES, AggregatePatternRules.CODEC, value);
+        AggregatePatternRules.CODEC.encodeStart(NbtOps.INSTANCE, value)
+                .resultOrPartial(message -> AeAllPattern.LOGGER.warn(
+                        "Could not encode item metadata {}: {}", AGGREGATE_PATTERN_RULES, message))
+                .ifPresent(tag -> {
+                    remember(tag.copy(), value);
+                    stack.getOrCreateTagElement(ROOT).put(AGGREGATE_PATTERN_RULES, tag);
+                });
+    }
+
+    /**
+     * Decodes a rules value through a small cache keyed by tag equality, so expansion cache hits
+     * and per-frame tooltips do not decode large manual-state lists again. Undecodable values are
+     * cached as null and logged once per value.
+     */
+    private static @Nullable AggregatePatternRules decodeRules(Tag tag) {
+        synchronized (RULES_CACHE) {
+            for (var iterator = RULES_CACHE.iterator(); iterator.hasNext(); ) {
+                DecodedRules entry = iterator.next();
+                if (entry.source().equals(tag)) {
+                    if (entry != RULES_CACHE.peekFirst()) {
+                        iterator.remove();
+                        RULES_CACHE.addFirst(entry);
+                    }
+                    return entry.value();
+                }
+            }
+        }
+        var result = AggregatePatternRules.CODEC.parse(NbtOps.INSTANCE, tag);
+        AggregatePatternRules value = result.result().orElse(null);
+        if (value == null) {
+            AeAllPattern.LOGGER.debug("Ignoring undecodable item metadata {}: {}", AGGREGATE_PATTERN_RULES,
+                    result.error().map(error -> error.message()).orElse("unknown error"));
+        }
+        remember(tag.copy(), value);
+        return value;
+    }
+
+    private static void remember(Tag source, @Nullable AggregatePatternRules value) {
+        synchronized (RULES_CACHE) {
+            RULES_CACHE.removeIf(entry -> entry.source().equals(source));
+            if (RULES_CACHE.size() >= RULES_CACHE_SIZE) {
+                RULES_CACHE.removeLast();
+            }
+            RULES_CACHE.addFirst(new DecodedRules(source, value));
+        }
     }
 
     public static boolean hasAggregatePatternRules(ItemStack stack) {

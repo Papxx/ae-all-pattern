@@ -149,7 +149,7 @@ public final class AggregatePatternItem extends Item {
 
     /** Manual-only rules: the enabled count is derivable only when nothing is forced on. */
     private static int enabledCount(AggregatePatternRules rules, int total) {
-        int forcedOff = 0;
+        int forcedOff = rules.baselineOff().size();
         for (boolean on : rules.manual().values()) {
             if (on) {
                 return -1;

@@ -152,13 +152,82 @@ class AggregatePatternRulesTest {
     }
 
     @Test
-    void streamCodecRoundTrip() {
-        var r = AggregatePatternRules.EMPTY
-                .withRuleAdded(new RecipeRule("x", AggregateSearchMode.ALL, RuleAction.SET_OPTIONS, OptionOverrides.NONE.with(5, true)))
-                .withManual("a", ManualState.FORCED_OFF)
-                .withRecipeOptions("c", OptionOverrides.NONE.with(3, true));
-        var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
-        AggregatePatternRules.STREAM_CODEC.encode(buffer, r);
-        assertEquals(r, AggregatePatternRules.STREAM_CODEC.decode(buffer));
+    void migrateInvertedStoresBaselineInsteadOfForcedOffIds() {
+        var old = new AggregatePatternSelection(true, List.of("a"));
+        var r = AggregatePatternRules.migrate(old, List.of("a", "b", "c"));
+        assertEquals(java.util.Map.of("a", true), r.manual());
+        assertEquals(java.util.Set.of("b".hashCode(), "c".hashCode()), r.baselineOff());
+        // Recipes that were not in the catalog at migration follow the rules.
+        assertEquals(ManualState.FOLLOW, r.manualState("d"));
+    }
+
+    @Test
+    void manualEditsOverrideTheBaseline() {
+        var r = AggregatePatternRules.migrate(new AggregatePatternSelection(true, List.of("a")), List.of("a", "b", "c"));
+        assertSame(r, r.withManual("b", ManualState.FORCED_OFF));
+        var follow = r.withManual("b", ManualState.FOLLOW);
+        assertEquals(ManualState.FOLLOW, follow.manualState("b"));
+        assertEquals(ManualState.FORCED_OFF, follow.manualState("c"));
+        assertFalse(follow.baselineOff().contains("b".hashCode()));
+        var on = r.withManual("b", ManualState.FORCED_ON);
+        assertEquals(ManualState.FORCED_ON, on.manualState("b"));
+        assertEquals(ManualState.FORCED_OFF, on.withManual("b", ManualState.FORCED_OFF).manualState("b"));
+        assertEquals(ManualState.FOLLOW, on.withManual("b", ManualState.FOLLOW).manualState("b"));
+    }
+
+    @Test
+    void resetsClearTheBaseline() {
+        var r = AggregatePatternRules.migrate(new AggregatePatternSelection(true, List.of("a")), List.of("a", "b", "c"));
+        var partial = r.withoutManual(List.of("a", "b"));
+        assertEquals(ManualState.FOLLOW, partial.manualState("a"));
+        assertEquals(ManualState.FOLLOW, partial.manualState("b"));
+        assertEquals(ManualState.FORCED_OFF, partial.manualState("c"));
+        assertSame(r, r.withoutManual(List.of("zzz")));
+        assertTrue(r.withoutAllManual().isEmpty());
+    }
+
+    @Test
+    void reconcileDropsBaselineHashesOfRemovedRecipes() {
+        var r = AggregatePatternRules.migrate(new AggregatePatternSelection(true, List.of("a")), List.of("a", "b", "c"));
+        var reconciled = r.reconciled(List.of("a", "c"));
+        assertEquals(java.util.Set.of("c".hashCode()), reconciled.baselineOff());
+        assertSame(r, r.reconciled(List.of("a", "b", "c")));
+    }
+
+    @Test
+    void codecStoresForcedListsAndBaselineArray() {
+        var r = AggregatePatternRules.migrate(new AggregatePatternSelection(true, List.of("a")), List.of("a", "b", "c"))
+                .withManual("c", ManualState.FORCED_ON)
+                .withManual("d", ManualState.FORCED_OFF);
+        var tag = (net.minecraft.nbt.CompoundTag) AggregatePatternRules.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, r)
+                .getOrThrow(false, error -> { throw new AssertionError(error); });
+        assertFalse(tag.contains("manual"));
+        assertEquals(net.minecraft.nbt.Tag.TAG_LIST, tag.getTagType("forced_on"));
+        assertEquals(net.minecraft.nbt.Tag.TAG_LIST, tag.getTagType("forced_off"));
+        assertEquals(net.minecraft.nbt.Tag.TAG_INT_ARRAY, tag.getTagType("baseline_off"));
+        var decoded = AggregatePatternRules.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, tag)
+                .getOrThrow(false, error -> { throw new AssertionError(error); });
+        assertEquals(r, decoded);
+        assertEquals(ManualState.FORCED_OFF, decoded.manualState("b"));
+        assertEquals(ManualState.FORCED_ON, decoded.manualState("c"));
+        // Equal values always encode to equal tags (sorted baseline), so loads never rewrite the stack.
+        assertEquals(tag, AggregatePatternRules.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, decoded).result().orElseThrow());
+    }
+
+    @Test
+    void invertedMigrationOfLargeCatalogStaysSmall() throws java.io.IOException {
+        List<String> ids = new java.util.ArrayList<>();
+        for (int i = 0; i < 10_000; i++) {
+            ids.add(String.format("examplemod:some_long_recipe_path/processing/recipe_number_%08d", i));
+        }
+        var old = new AggregatePatternSelection(true, ids.subList(0, 100));
+        var r = AggregatePatternRules.migrate(old, ids);
+        var tag = AggregatePatternRules.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, r).result().orElseThrow();
+        var root = new net.minecraft.nbt.CompoundTag();
+        root.put("rules", tag);
+        var bytes = new java.io.ByteArrayOutputStream();
+        net.minecraft.nbt.NbtIo.write(root, new java.io.DataOutputStream(bytes));
+        assertTrue(bytes.size() < 64 * 1024, "migrated tag is " + bytes.size() + " bytes");
+        assertEquals(old.reconciled(ids), r.legacySelection(ids));
     }
 }

@@ -4,16 +4,22 @@ import appeng.api.stacks.AEKey;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternOptions;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSearch;
 import io.github.langqi99.aeallpattern.aggregate.AggregateRecipe;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
 /**
  * Rules of one aggregate pattern prepared for one expansion pass: every query is parsed once and
- * display names are looked up through one cache per instance. Not thread-safe.
+ * display names are looked up through one cache per instance. Instances are not thread-safe;
+ * {@link #of} is, and hands out a fresh instance per call.
  */
 public final class CompiledRules {
     public static final CompiledRules EMPTY = new CompiledRules(AggregatePatternRules.EMPTY);
+
+    /** Recently compiled rules by identity; decoded rules are memoized, so hits are common. */
+    private static final int TEMPLATE_CACHE_SIZE = 16;
+    private static final ArrayDeque<CompiledRules> TEMPLATES = new ArrayDeque<>(TEMPLATE_CACHE_SIZE);
 
     private final AggregatePatternRules rules;
     private final AggregatePatternSearch.SearchQuery[] queries;
@@ -30,8 +36,45 @@ public final class CompiledRules {
         this.stableHash = computeStableHash(rules);
     }
 
+    /** A fresh instance sharing the immutable parts of {@code template}; the name cache is not shared. */
+    private CompiledRules(CompiledRules template, Function<AEKey, String> names) {
+        this.rules = template.rules;
+        this.queries = template.queries;
+        this.stableHash = template.stableHash;
+        this.names = names;
+    }
+
     public static CompiledRules of(AggregatePatternRules rules) {
-        return rules == null || rules.isEmpty() ? EMPTY : new CompiledRules(rules);
+        return of(rules, null);
+    }
+
+    /**
+     * Compiled rules that look display names up through {@code names}, so one operation can share
+     * a single name cache with its own searches; null creates a private cache on first use.
+     */
+    public static CompiledRules of(AggregatePatternRules rules, Function<AEKey, String> names) {
+        if (rules == null || rules.isEmpty()) {
+            return EMPTY;
+        }
+        return new CompiledRules(template(rules), names);
+    }
+
+    private static CompiledRules template(AggregatePatternRules rules) {
+        synchronized (TEMPLATES) {
+            for (CompiledRules template : TEMPLATES) {
+                if (template.rules == rules) {
+                    return template;
+                }
+            }
+        }
+        CompiledRules template = new CompiledRules(rules);
+        synchronized (TEMPLATES) {
+            if (TEMPLATES.size() >= TEMPLATE_CACHE_SIZE) {
+                TEMPLATES.removeLast();
+            }
+            TEMPLATES.addFirst(template);
+        }
+        return template;
     }
 
     public AggregatePatternRules rules() {
@@ -77,13 +120,17 @@ public final class CompiledRules {
         }
         int manualHash = 0;
         for (Map.Entry<String, Boolean> entry : rules.manual().entrySet()) {
-            manualHash += entry.getKey().hashCode() ^ Boolean.hashCode(entry.getValue());
+            manualHash += 31 * entry.getKey().hashCode() + (entry.getValue() ? 1 : 2);
         }
         int optionsHash = 0;
         for (Map.Entry<String, OptionOverrides> entry : rules.recipeOptions().entrySet()) {
             optionsHash += entry.getKey().hashCode() ^ overridesHash(entry.getValue());
         }
-        return 31 * (31 * hash + manualHash) + optionsHash;
+        int baselineHash = 0;
+        for (int idHash : rules.baselineOff()) {
+            baselineHash += idHash;
+        }
+        return 31 * (31 * (31 * hash + manualHash) + optionsHash) + baselineHash;
     }
 
     private static int overridesHash(OptionOverrides overrides) {

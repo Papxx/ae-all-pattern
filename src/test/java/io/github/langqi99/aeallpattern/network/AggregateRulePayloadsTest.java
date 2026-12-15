@@ -125,12 +125,4 @@ class AggregateRulePayloadsTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new AggregateRulesSyncPayload(List.of(RULE), List.of()));
     }
-
-    @Test
-    void rulesStreamCodecCapsManualEntries() {
-        assertThrows(IllegalArgumentException.class, () -> decodeRaw(AggregatePatternRules.STREAM_CODEC, buffer -> {
-            buffer.writeVarInt(0);
-            buffer.writeVarInt(AggregatePatternRules.MAX_STREAM_ENTRIES + 1);
-        }));
-    }
 }

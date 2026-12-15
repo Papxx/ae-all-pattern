@@ -2372,7 +2372,10 @@ public final class CoreGameTests {
         helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate),
                 "expansion did not migrate the legacy selection");
         var stored = ModDataComponents.getAggregatePatternRules(aggregate);
-        helper.assertTrue(stored != null && stored.manual().equals(Map.of("keep-a", true, "keep-c", false, "add-d", false)),
+        helper.assertTrue(stored != null && stored.manual().equals(Map.of("keep-a", true))
+                        && stored.manualState("keep-c") == ManualState.FORCED_OFF
+                        && stored.manualState("add-d") == ManualState.FORCED_OFF
+                        && stored.baselineOff().size() == 2,
                 "physical aggregate did not persist the enabled-only selection as manual states: " + stored);
         helper.succeed();
     }
@@ -2444,6 +2447,49 @@ public final class CoreGameTests {
         helper.assertTrue(ModDataComponents.hasAggregatePatternRules(aggregate), "expand did not store rules");
         assertValueEqual(helper, new HashSet<>(virtualIds(children)), legacyIds,
                 "migrated inverted selection changed the published virtual ids");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void migratedLargeInvertedSelectionStaysSmall(GameTestHelper helper) {
+        var level = helper.getLevel();
+        List<AggregateRecipe> recipes = new ArrayList<>(10_000);
+        for (int index = 0; index < 10_000; index++) {
+            recipes.add(libraryRefreshRecipe(String.format(
+                    "synthetic_large_catalog/recipe_number_%06d/with_extra_padding", index), Items.IRON_INGOT));
+        }
+        ItemStack aggregate = rulesAggregate(helper, "rules_large_migrate_machine", recipes);
+        List<String> enabledIds = new ArrayList<>();
+        for (int index = 0; index < 10_000; index += 100) {
+            enabledIds.add(recipes.get(index).patternId());
+        }
+        AggregatePatternSelection selection = new AggregatePatternSelection(true, enabledIds);
+        ModDataComponents.setAggregatePatternSelection(aggregate, selection);
+
+        Set<String> legacyIds = new HashSet<>();
+        String suffix = ":sel=" + Integer.toUnsignedString(selection.hashCode(), 16);
+        for (String id : enabledIds) {
+            AggregateRecipe recipe = recipes.get(Integer.parseInt(id.substring(38, 44)));
+            legacyIds.add(virtualId(AggregatePatternExpander.expandRecipe(
+                    recipe, AggregatePatternOptions.DEFAULT, level, "aggregate:" + id + suffix)));
+        }
+        AggregatePatternExpander.clearCaches();
+
+        List<IPatternDetails> children = AggregatePatternExpander.expand(aggregate, level);
+        helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate), "expand did not migrate");
+        helper.assertTrue(ModDataComponents.hasAggregatePatternRules(aggregate), "expand did not store rules");
+        assertValueEqual(helper, new HashSet<>(virtualIds(children)), legacyIds,
+                "migrated large inverted selection changed the published virtual ids");
+
+        var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        try {
+            buffer.writeNbt(aggregate.getTag());
+            int written = buffer.writerIndex();
+            helper.assertTrue(written < 512 * 1024, "migrated stack tag is " + written + " bytes");
+            helper.assertTrue(aggregate.getTag().equals(buffer.readNbt()), "migrated stack tag did not round-trip");
+        } finally {
+            buffer.release();
+        }
         helper.succeed();
     }
 
