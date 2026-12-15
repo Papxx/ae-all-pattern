@@ -206,5 +206,20 @@
   "gui.aeallpattern.aggregate_selection.search_scope_output": "Ausgaben",
   "gui.aeallpattern.aggregate_selection.search_scope_input": "Eingaben",
   "gui.aeallpattern.aggregate_selection.search_scope_all": "Alle",
-  "gui.aeallpattern.aggregate_selection.search_hint": "Eingaben oder Ausgaben suchen…"
+  "gui.aeallpattern.aggregate_selection.search_hint": "Eingaben oder Ausgaben suchen…",
+  "gui.aeallpattern.aggregate_rules.editor.title_new": "Neue Regel",
+  "gui.aeallpattern.aggregate_rules.editor.title_edit": "Regel bearbeiten",
+  "gui.aeallpattern.aggregate_rules.editor.title_recipe": "Rezept-Optionen",
+  "gui.aeallpattern.aggregate_rules.editor.query_hint": "Suchanfrage, z. B. $*/copper",
+  "gui.aeallpattern.aggregate_rules.editor.action": "Aktion",
+  "gui.aeallpattern.aggregate_rules.editor.default": "Standard",
+  "gui.aeallpattern.aggregate_rules.editor.on": "An",
+  "gui.aeallpattern.aggregate_rules.editor.off": "Aus",
+  "gui.aeallpattern.aggregate_rules.editor.save": "Speichern",
+  "gui.aeallpattern.aggregate_rules.editor.cancel": "Abbrechen",
+  "gui.aeallpattern.aggregate_rules.editor.reset_recipe": "Auf Standard zurücksetzen",
+  "gui.aeallpattern.aggregate_rules.editor.live_count": "Trifft auf %s Rezepte zu",
+  "gui.aeallpattern.aggregate_rules.editor.invalid_query": "Ungültige Anfrage",
+  "gui.aeallpattern.aggregate_rules.editor.action_exclude": "Ausschließen",
+  "gui.aeallpattern.aggregate_rules.editor.action_set_options": "Optionen setzen"
 }

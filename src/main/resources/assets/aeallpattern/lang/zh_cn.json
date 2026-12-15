@@ -206,5 +206,20 @@
   "gui.aeallpattern.aggregate_selection.search_scope_output": "产物",
   "gui.aeallpattern.aggregate_selection.search_scope_input": "原料",
   "gui.aeallpattern.aggregate_selection.search_scope_all": "全部",
-  "gui.aeallpattern.aggregate_selection.search_hint": "搜索原料或产物…"
+  "gui.aeallpattern.aggregate_selection.search_hint": "搜索原料或产物…",
+  "gui.aeallpattern.aggregate_rules.editor.title_new": "新规则",
+  "gui.aeallpattern.aggregate_rules.editor.title_edit": "编辑规则",
+  "gui.aeallpattern.aggregate_rules.editor.title_recipe": "配方选项",
+  "gui.aeallpattern.aggregate_rules.editor.query_hint": "搜索查询，例如 $*/copper",
+  "gui.aeallpattern.aggregate_rules.editor.action": "动作",
+  "gui.aeallpattern.aggregate_rules.editor.default": "默认",
+  "gui.aeallpattern.aggregate_rules.editor.on": "开",
+  "gui.aeallpattern.aggregate_rules.editor.off": "关",
+  "gui.aeallpattern.aggregate_rules.editor.save": "保存",
+  "gui.aeallpattern.aggregate_rules.editor.cancel": "取消",
+  "gui.aeallpattern.aggregate_rules.editor.reset_recipe": "重置为默认",
+  "gui.aeallpattern.aggregate_rules.editor.live_count": "匹配 %s 个配方",
+  "gui.aeallpattern.aggregate_rules.editor.invalid_query": "查询无效",
+  "gui.aeallpattern.aggregate_rules.editor.action_exclude": "排除",
+  "gui.aeallpattern.aggregate_rules.editor.action_set_options": "设置选项"
 }
