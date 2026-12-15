@@ -19,7 +19,7 @@ Fertigungsschablonen verwenden einen Molekularassembler. Verarbeitungsschablonen
 
 ## Einen Katalog verwalten
 
-Halte ein Aggregat-Muster und rechtsklicke, um sein Verwaltungspanel zu öffnen. Verwende die Tabs, um Rezepte auszuwählen und Kodierungs-Einstellungen zu bearbeiten. Eingaben sind Zutaten, die vom Rezept verbraucht oder benötigt werden; Ausgaben sind die zurückgegebenen Produkte. Die Suche filtert den Katalog, nicht das physische Inventar der Maschine. Die Suche steht standardmäßig auf **Ausgaben**; wähle **Eingaben**, um Rezepte zu finden, die eine Zutat verwenden, oder **Alle**, um beide Seiten abzugleichen. Alle auswählen und Auswahl aufheben wirken auf die aktuellen Suchergebnisse über jede Seite hinweg.
+Halte ein Aggregat-Muster und rechtsklicke, um sein Verwaltungspanel zu öffnen. Verwende die Tabs, um Rezepte auszuwählen und Kodierungs-Einstellungen zu bearbeiten. Eingaben sind Zutaten, die vom Rezept verbraucht oder benötigt werden; Ausgaben sind die zurückgegebenen Produkte. Die Suche filtert den Katalog, nicht das physische Inventar der Maschine. Die Suche steht standardmäßig auf **Ausgaben**; wähle **Eingaben**, um Rezepte zu finden, die eine Zutat verwenden, oder **Alle**, um beide Seiten abzugleichen. Ein Klick auf eine Rezept-Kachel pinnt sie von Hand (an oder aus, je nachdem was die Regeln gerade ergeben); ein zweiter Klick hebt den Pin auf und die Kachel folgt wieder den Regeln. Der Knopf **Manuell zurücksetzen** hebt alle Pins auf, bei aktiver Suche nur die der Treffer.
 
 Große Kataloge werden in der Server-Bibliothek gespeichert und in begrenzten Seiten übertragen. Behalte die Welt-/Serverdaten, wenn du einen Spielstand verschiebst, nicht nur den Muster-Gegenstand. Sichere die Welt, bevor du den Mod aktualisierst. Rezept-Auswahlen gehören zu jedem physischen Muster.
 
@@ -34,6 +34,22 @@ Drei optionale Regeln bereinigen die Rezeptmenge eines Musters. Alle sind standa
 - **Rezepte mit versteckten Items überspringen**: überspringt Rezepte, deren Ausgabe in JEI versteckt ist oder bei denen ein ganzer Eingabeslot versteckt ist. Nur für Muster aus einem JEI-Scan.
 
 Die Regeln greifen nach deiner Auswahl und den Schaltern pro Rezept, bei jeder Expansion des Musters, und überstehen daher Rezept-Reloads. Längere Zyklen (3 oder mehr Rezepte) werden nur gezählt, nie entfernt. Eine Statuszeile in den Einstellungen zeigt entfernte Rezepte und längere Zyklen; ausgeschlossene Rezepte im Auswahlbildschirm sind abgedunkelt, der Tooltip lautet z. B. „Durch Regel ausgeschlossen: Duplikat“. Pattern Linker und verpackte Maschinenbindungen wenden diese Regeln noch nicht an.
+
+### Regeln-Reiter
+
+Dritter Reiter des Verwaltungspanels. Eine Regel ist eine Suchanfrage plus ein Bereich (**Ausgaben**/**Eingaben**/**Alle**, Standard **Ausgaben**) plus eine Aktion: **Ausschließen** (passende Rezepte werden nicht veröffentlicht) oder **Optionen setzen** (passende Rezepte erhalten eigene Kodierungs-Optionen; jeder Schalter hat *Standard*, *An* und *Aus*, *Standard* übernimmt die Muster-Einstellung).
+
+Die Anfragesyntax entspricht der Suche: `@mod` (Mod), `$tag` (Tag, Teilwort), `=id` oder `#id` (Registrierungs-ID), `!` verneint, mehrere Wörter müssen alle passen. Neu: `*` im Tag, z. B. trifft `$*/copper` `forge:ingots/copper`, `forge:nuggets/copper` usw., aber nicht `forge:ingots/copper_alloy` (mit `*` muss der ganze Tag passen).
+
+Jede Regel zeigt live, wie viele Rezepte ihre Anfrage trifft. Regeln lassen sich bearbeiten, löschen und mit Pfeilen umsortieren; maximal 32 Regeln pro Muster. Der Knopf **Suche → Regel** im Rezepte-Reiter übernimmt die aktuelle Suche als neue Regel.
+
+Ein Rechtsklick auf eine Kachel öffnet Optionen nur für dieses Rezept.
+
+Vorrang: Pin von Hand > Ausschließen-Regel > veröffentlicht. Pro Schalter gilt: Rezept-Option > letzte passende Set-options-Regel in der Liste > Muster-Einstellung.
+
+Regeln gelten bei jedem Expandieren, also auch für Rezepte, die nach einem Reload oder Pack-Update dazukommen. Die Rezeptmengen-Regeln (umkehrbar/doppelt/versteckt) laufen danach und bleiben für das ganze Muster gleich.
+
+Kachel-Markierungen: rote Ecke = durch Regel ausgeschlossen, Punkt oben links = von Hand gepinnt, Punkt unten links = eigene Optionen; der Tooltip nennt die entscheidende Regel. Alte Muster: die bisherige Auswahl wird beim ersten Laden in Pins übernommen und verhält sich gleich.
 
 [Zurück zur Übersicht](index.md)
 

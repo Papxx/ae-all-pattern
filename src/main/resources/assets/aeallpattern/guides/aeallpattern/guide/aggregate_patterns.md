@@ -19,7 +19,7 @@ Crafting-table patterns use a Molecular Assembler. Processing patterns still nee
 
 ## Managing a catalog
 
-Hold an Aggregate Pattern and right-click to open its management panel. Use the tabs to select recipes and edit encoding settings. Inputs are ingredients consumed or required by the recipe; outputs are the products returned. Searching filters the catalog, not the machine's physical inventory. Search defaults to **Outputs**; choose **Inputs** to find recipes that use an ingredient, or **All** to match either side. Select All and Deselect All apply to the current search results across every page.
+Hold an Aggregate Pattern and right-click to open its management panel. Use the tabs to select recipes and edit encoding settings. Inputs are ingredients consumed or required by the recipe; outputs are the products returned. Searching filters the catalog, not the machine's physical inventory. Search defaults to **Outputs**; choose **Inputs** to find recipes that use an ingredient, or **All** to match either side. Clicking a recipe tile pins it by hand (on or off, depending on what the rules currently yield); a second click removes the pin and the tile follows the rules again. The **Reset manual** button removes all pins, and with an active search only those of the matches.
 
 Large catalogs are stored in the server library and transferred in bounded pages. Keep the world/server data when moving a save, not just the pattern item. Back up the world before updating the mod. Recipe selections belong to each physical pattern.
 
@@ -34,6 +34,22 @@ Three optional rules clean up the recipe set of one pattern. All are off by defa
 - **Skip recipes with hidden items**: skips recipes whose output is hidden in JEI or where a whole input slot is hidden. Only works for patterns created from a JEI scan.
 
 The rules run after your selection and the per-recipe switches, each time the pattern is expanded, so they survive recipe reloads. Longer cycles (3 or more recipes) are only counted, never removed. A status line in the settings shows how many recipes were removed and how many longer cycles exist; excluded recipes on the selection screen are dimmed and their tooltip names the rule. Pattern Linker and packaged-machine bindings do not apply these rules yet.
+
+### Rules tab
+
+Third tab of the management panel. A rule is a search query plus a scope (**Outputs**/**Inputs**/**All**, default **Outputs**) plus an action: **Exclude** (matching recipes are not published) or **Set options** (matching recipes get their own encoding options; each switch has *Default*, *On* and *Off*, and *Default* inherits the pattern setting).
+
+The query syntax matches the search: `@mod` (mod), `$tag` (tag, partial word), `=id` or `#id` (registry ID), `!` negates, and several words must all match. New: `*` in a tag, e.g. `$*/copper` matches `forge:ingots/copper`, `forge:nuggets/copper` and so on, but not `forge:ingots/copper_alloy` (with `*` the whole tag must match).
+
+Each rule shows live how many recipes its query matches. Rules can be edited, deleted and reordered with arrows; at most 32 rules per pattern. The **Search → Rule** button on the recipes tab takes the current search as a new rule.
+
+Right-clicking a tile opens options for that recipe alone.
+
+Priority: manual pin > exclude rule > published. Per switch, the value used is: recipe option > the last matching set-options rule in the list > pattern setting.
+
+Rules run on every expansion, so they also cover recipes that appear after a reload or pack update. The recipe set rules (reversible/duplicates/hidden) run afterwards and stay the same for the whole pattern.
+
+Tile markings: red corner = excluded by a rule, dot at the top-left = manually pinned, dot at the bottom-left = own options; the tooltip names the deciding rule. Old patterns: the previous selection is carried over into pins on first load and behaves the same.
 
 [Back to overview](index.md)
 
