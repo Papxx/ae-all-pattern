@@ -9,6 +9,12 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternConfigMenu;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelectionMenu;
 import io.github.langqi99.aeallpattern.aggregate.AggregateSearchMode;
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
+import io.github.langqi99.aeallpattern.aggregate.rules.ManualState;
+import io.github.langqi99.aeallpattern.aggregate.rules.OptionOverrides;
+import io.github.langqi99.aeallpattern.aggregate.rules.RecipeRule;
+import io.github.langqi99.aeallpattern.aggregate.rules.RuleAction;
+import io.github.langqi99.aeallpattern.aggregate.rules.RuleEvaluator;
 import io.github.langqi99.aeallpattern.network.AggregateSearchPayload;
 import io.github.langqi99.aeallpattern.network.AggregateSearchResultPayload;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
@@ -22,6 +28,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -30,8 +37,9 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Unified editor for one aggregate pattern item. The settings tab edits encoding options and
- * the patterns tab toggles published child patterns without changing their original order.
+ * Unified editor for one aggregate pattern item. The settings tab edits encoding options, the
+ * recipes tab pins published child patterns on or off without changing their original order,
+ * and the rules tab manages the ordered exclusion and option rules.
  */
 public final class AggregatePatternSelectionScreen extends AbstractContainerScreen<AggregatePatternSelectionMenu> {
     private static final int DEFAULT_COLUMNS = 11;
@@ -59,7 +67,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     private static final int INPUT_ICON_XY = 2;
     private static final int OUTPUT_ICON_XY = 12;
     private static final int SEARCH_BOX_HEIGHT = 16;
-    private static final int ALL_BUTTON_WIDTH = 66;
+    private static final int BOTTOM_BUTTON_MIN_WIDTH = 50;
     private static final int ALL_BUTTON_HEIGHT = 18;
     private static final int PAGE_BUTTON_SIZE = 18;
     private static final int PAGE_LABEL_WIDTH = 48;
@@ -78,8 +86,23 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     private static final int SCROLLBAR_THUMB = 0xFF686A7D;
     private static final int SEARCH_FILL = 0xFFAEB3C7;
     private static final int SEARCH_OUTLINE = 0xFF686A7D;
+    private static final int MARKER_RULE_EXCLUDED = 0xFFC03030;
+    private static final int MARKER_FORCED_ON = 0xFF20C8D8;
+    private static final int MARKER_FORCED_OFF = 0xFF8A8A96;
+    private static final int MARKER_RECIPE_OPTIONS = 0xFFD08A20;
+    private static final String RULES_KEY = "gui.aeallpattern.aggregate_rules.";
+
+    /** Side tabs top to bottom. */
+    private enum MainTab {
+        SETTINGS,
+        RECIPES,
+        RULES
+    }
 
     private Button allButton;
+    private Button searchToRuleButton;
+    private Button newRuleButton;
+    private RulesTabPanel rulesPanel;
     private Button previousPageButton;
     private Button nextPageButton;
     private EditBox searchBox;
@@ -88,7 +111,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     private final List<AbstractWidget> settingsWidgets = new ArrayList<>();
     private final List<AggregateSearchModeButton> searchModeButtons = new ArrayList<>();
     private AggregateSearchMode searchMode = AggregateSearchMode.OUTPUTS;
-    private boolean settingsPage = true;
+    private MainTab mainTab = MainTab.SETTINGS;
     private boolean searchDirty;
     private long lastSearchAt;
     private UUID pendingRequestId;
@@ -156,11 +179,32 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
             clampScroll();
         });
         int buttonY = topPos + imageHeight - 24;
-        allButton = addRenderableWidget(Button.builder(
-                        Component.translatable("gui.aeallpattern.aggregate_selection.select_all"),
-                        button -> onAllButtonClick())
-                .bounds(leftPos + 8, buttonY, ALL_BUTTON_WIDTH, ALL_BUTTON_HEIGHT)
+        Component resetLabel = Component.translatable(RULES_KEY + "reset_manual");
+        Component searchToRuleLabel = Component.translatable(RULES_KEY + "search_to_rule");
+        // Both buttons share the space left of the page controls; long labels scroll inside them.
+        int bottomSpace = pageControlsStartX() - 4 - 8 - 2;
+        int resetWidth = Math.max(BOTTOM_BUTTON_MIN_WIDTH, font.width(resetLabel) + 10);
+        int searchToRuleWidth = Math.max(BOTTOM_BUTTON_MIN_WIDTH, font.width(searchToRuleLabel) + 10);
+        if (resetWidth + searchToRuleWidth > bottomSpace) {
+            resetWidth = Math.max(BOTTOM_BUTTON_MIN_WIDTH, bottomSpace * resetWidth / (resetWidth + searchToRuleWidth));
+            searchToRuleWidth = Math.max(BOTTOM_BUTTON_MIN_WIDTH, bottomSpace - resetWidth);
+        }
+        allButton = addRenderableWidget(Button.builder(resetLabel, button -> onAllButtonClick())
+                .bounds(leftPos + 8, buttonY, resetWidth, ALL_BUTTON_HEIGHT)
+                .tooltip(Tooltip.create(Component.translatable(RULES_KEY + "reset_manual.tooltip")))
                 .build());
+        searchToRuleButton = addRenderableWidget(Button.builder(searchToRuleLabel, button -> openSearchAsRule())
+                .bounds(leftPos + 8 + resetWidth + 2, buttonY, searchToRuleWidth, ALL_BUTTON_HEIGHT)
+                .build());
+        Component newRuleLabel = Component.translatable(RULES_KEY + "new_rule");
+        newRuleButton = addRenderableWidget(Button.builder(newRuleLabel, button -> openNewRule())
+                .bounds(leftPos + 8, buttonY, Math.max(BOTTOM_BUTTON_MIN_WIDTH, font.width(newRuleLabel) + 10),
+                        ALL_BUTTON_HEIGHT)
+                .build());
+        if (rulesPanel == null) {
+            rulesPanel = new RulesTabPanel(this, menu, font);
+        }
+        rulesPanel.setBounds(leftPos + 8, topPos + SEARCH_TOP, imageWidth - 16, buttonY - 4 - (topPos + SEARCH_TOP));
         int pageX = leftPos + pageControlsStartX();
         previousPageButton = addRenderableWidget(Button.builder(
                         Component.literal("‹"), button -> requestResultPage(currentResultPage - 1))
@@ -176,6 +220,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         addConfigOptions();
         updatePageVisibility();
         updateAllButton();
+        updateRuleButtons();
         updatePageButtons();
         clampScroll();
         if (!initialPageRequested) {
@@ -359,34 +404,71 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         minecraft.gameMode.handleInventoryButtonClick(menu.containerId, id);
     }
 
-    private void setSettingsPage(boolean settingsPage) {
-        if (this.settingsPage == settingsPage) {
+    private void setMainTab(MainTab tab) {
+        if (mainTab == tab) {
             return;
         }
-        this.settingsPage = settingsPage;
+        mainTab = tab;
         draggingScrollbar = false;
         updatePageVisibility();
     }
 
+    private boolean recipesTab() {
+        return mainTab == MainTab.RECIPES;
+    }
+
     private void updatePageVisibility() {
+        boolean recipes = recipesTab();
+        boolean settings = mainTab == MainTab.SETTINGS;
         if (searchBox != null) {
-            searchBox.visible = !settingsPage;
-            if (settingsPage) {
+            searchBox.visible = recipes;
+            if (!recipes) {
                 searchBox.setFocused(false);
             }
         }
         if (allButton != null) {
-            allButton.visible = !settingsPage;
+            allButton.visible = recipes;
+        }
+        if (searchToRuleButton != null) {
+            searchToRuleButton.visible = recipes;
+        }
+        if (newRuleButton != null) {
+            newRuleButton.visible = mainTab == MainTab.RULES;
         }
         if (previousPageButton != null) {
-            previousPageButton.visible = !settingsPage && resultPageCount > 1;
+            previousPageButton.visible = recipes && resultPageCount > 1;
         }
         if (nextPageButton != null) {
-            nextPageButton.visible = !settingsPage && resultPageCount > 1;
+            nextPageButton.visible = recipes && resultPageCount > 1;
         }
-        optionButtons.forEach(button -> button.visible = settingsPage);
-        settingsWidgets.forEach(widget -> widget.visible = settingsPage);
-        searchModeButtons.forEach(button -> button.visible = !settingsPage);
+        optionButtons.forEach(button -> button.visible = settings);
+        settingsWidgets.forEach(widget -> widget.visible = settings);
+        searchModeButtons.forEach(button -> button.visible = recipes);
+    }
+
+    /** Opens the rule editor prefilled with the current search text and scope. */
+    private void openSearchAsRule() {
+        if (searchBox == null || searchBox.getValue().isBlank()) {
+            return;
+        }
+        RuleEditorScreen.openForRule(
+                this, -1, searchBox.getValue().trim(), searchMode, RuleAction.EXCLUDE, OptionOverrides.NONE);
+    }
+
+    private void openNewRule() {
+        if (menu.rules().size() >= AggregatePatternRules.MAX_RULES) {
+            return;
+        }
+        RuleEditorScreen.openForRule(this, -1, "", AggregateSearchMode.OUTPUTS, RuleAction.EXCLUDE, OptionOverrides.NONE);
+    }
+
+    private void updateRuleButtons() {
+        if (searchToRuleButton != null) {
+            searchToRuleButton.active = searchBox != null && !searchBox.getValue().isBlank();
+        }
+        if (newRuleButton != null) {
+            newRuleButton.active = menu.rules().size() < AggregatePatternRules.MAX_RULES;
+        }
     }
 
     private void onAllButtonClick() {
@@ -421,7 +503,10 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         if (super.mouseScrolled(mouseX, mouseY, scrollY)) {
             return true;
         }
-        if (!settingsPage && scrollY != 0) {
+        if (mainTab == MainTab.RULES && rulesPanel != null) {
+            return rulesPanel.mouseScrolled(mouseX, mouseY, scrollY);
+        }
+        if (recipesTab() && scrollY != 0) {
             scrollRow = SelectionGridScroll.scrollByWheel(
                     scrollRow, scrollY, hasShiftDown(), menu.entries().size(), columns, visibleRows);
             return true;
@@ -432,31 +517,53 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == 0) {
-            if (inMainTab(mouseX, mouseY, 0)) {
-                setSettingsPage(true);
-                return true;
-            }
-            if (inMainTab(mouseX, mouseY, 1)) {
-                setSettingsPage(false);
-                return true;
+            for (MainTab tab : MainTab.values()) {
+                if (inMainTab(mouseX, mouseY, tab.ordinal())) {
+                    setMainTab(tab);
+                    return true;
+                }
             }
         }
-        if (!settingsPage && button == 0 && inScrollbarArea(mouseX, mouseY)) {
+        if (mainTab == MainTab.RULES && rulesPanel != null && rulesPanel.mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
+        if (recipesTab() && button == 0 && inScrollbarArea(mouseX, mouseY)) {
             draggingScrollbar = true;
             scrollToMouse(mouseY);
             return true;
         }
-        if (!settingsPage && button == 0) {
+        if (recipesTab() && (button == 0 || button == 1)) {
             int slotIndex = slotIndexAt(mouseX, mouseY);
             if (slotIndex >= 0) {
                 int entryIndex = visibleOrderIndex(slotIndex);
                 if (entryIndex >= 0) {
-                    onSlotClick(entryIndex);
+                    if (button == 0) {
+                        onSlotClick(entryIndex);
+                    } else {
+                        openRecipeOptions(entryIndex);
+                    }
                     return true;
                 }
             }
         }
         return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    /** Right-click on a tile: edits the own option overrides of that recipe. */
+    private void openRecipeOptions(int entryIndex) {
+        AggregatePatternSelectionMenu.TileState state = menu.tileState(entryIndex);
+        AggregatePatternSelectionMenu.Entry entry = menu.entries().get(entryIndex);
+        Component title = Component.translatable(RULES_KEY + "editor.title_recipe")
+                .append(": ")
+                .append(entryName(entry));
+        RuleEditorScreen.openForRecipe(
+                this, entry.patternId(), title, state == null ? OptionOverrides.NONE : state.recipeOptions());
+    }
+
+    private static Component entryName(AggregatePatternSelectionMenu.Entry entry) {
+        return entry.outputs().isEmpty()
+                ? Component.literal(entry.patternId())
+                : entry.outputs().get(0).what().getDisplayName();
     }
 
     private boolean inMainTab(double mouseX, double mouseY, int index) {
@@ -470,7 +577,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     protected void containerTick() {
         super.containerTick();
         // Debounce typing, then let the server filter the complete recipe list.
-        if (!settingsPage && searchDirty && searchBox != null
+        if (recipesTab() && searchDirty && searchBox != null
                 && System.currentTimeMillis() - lastSearchAt > 250) {
             searchDirty = false;
             lastSearchAt = System.currentTimeMillis();
@@ -568,7 +675,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     }
 
     private boolean inScrollbarArea(double mouseX, double mouseY) {
-        if (settingsPage || menu.entries().size() <= visibleSlots()) {
+        if (!recipesTab() || menu.entries().size() <= visibleSlots()) {
             return false;
         }
         int trackX = leftPos + GRID_LEFT + columns * SLOT_PITCH - 1 + SCROLLBAR_GAP;
@@ -619,12 +726,15 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     public void render(@NotNull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
         renderMainTabs(graphics, mouseX, mouseY);
-        if (!settingsPage) {
+        if (recipesTab()) {
             renderGrid(graphics, mouseX, mouseY);
             renderScrollbar(graphics, menu.entries().size());
             updateAllButton();
             updatePageButtons();
+        } else if (mainTab == MainTab.RULES && rulesPanel != null) {
+            rulesPanel.render(graphics, mouseX, mouseY);
         }
+        updateRuleButtons();
         renderHoveredTooltip(graphics, mouseX, mouseY);
     }
 
@@ -653,7 +763,8 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
             int cellX = leftPos + GRID_LEFT + col * SLOT_PITCH;
             int cellY = topPos + GRID_TOP + row * SLOT_PITCH;
             AggregatePatternSelectionMenu.Entry entry = entries.get(entryIndex);
-            boolean enabled = isPublished(entryIndex);
+            AggregatePatternSelectionMenu.TileState state = menu.tileState(entryIndex);
+            boolean enabled = state != null && state.published();
             boolean hovered = slotIndex == hoveredSlot;
 
             int fill = enabled
@@ -664,12 +775,13 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
             graphics.fill(cellX, cellY, cellX + SLOT_SIZE, cellY + SLOT_SIZE, fill);
             graphics.renderOutline(cellX, cellY, SLOT_SIZE, SLOT_SIZE, outline);
 
-            boolean excluded = entry.excludedBy() != null;
+            boolean ruleExcluded = isRuleExcluded(state);
+            boolean excluded = entry.excludedBy() != null || ruleExcluded;
             float alpha = excluded ? 0.25F : (enabled ? 1.0F : 0.45F);
             renderHalfIcon(graphics, primaryInput(entry), cellX + INPUT_ICON_XY, cellY + INPUT_ICON_XY, alpha);
             renderHalfIcon(graphics, primaryOutput(entry), cellX + OUTPUT_ICON_XY, cellY + OUTPUT_ICON_XY, alpha);
             if (excluded) {
-                // Rule-excluded patterns are never published: wash the tile out.
+                // Filtered or rule-excluded patterns are not published: wash the tile out.
                 graphics.fill(cellX, cellY, cellX + SLOT_SIZE, cellY + SLOT_SIZE, 0x88ADB1C2);
             }
 
@@ -679,7 +791,36 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
                 int py = cellY + SLOT_SIZE - 1 - step;
                 graphics.fill(px, py, px + 1, py + 1, outline);
             }
+            renderTileMarkers(graphics, state, ruleExcluded, cellX, cellY);
         }
+    }
+
+    private static boolean isRuleExcluded(AggregatePatternSelectionMenu.TileState state) {
+        return state != null && !state.published() && state.decider() == RuleEvaluator.Decider.RULE;
+    }
+
+    /** Corner markers: red = excluded by a rule, pin = manual state, gear = own recipe options. */
+    private static void renderTileMarkers(
+            GuiGraphics graphics, AggregatePatternSelectionMenu.TileState state, boolean ruleExcluded,
+            int cellX, int cellY) {
+        if (state == null) {
+            return;
+        }
+        graphics.pose().pushPose();
+        graphics.pose().translate(0, 0, 300); // above the item icons
+        if (ruleExcluded) {
+            graphics.fill(cellX + SLOT_SIZE - 6, cellY + 1, cellX + SLOT_SIZE - 1, cellY + 6, MARKER_RULE_EXCLUDED);
+        }
+        if (state.manual() != ManualState.FOLLOW) {
+            int color = state.manual() == ManualState.FORCED_ON ? MARKER_FORCED_ON : MARKER_FORCED_OFF;
+            graphics.fill(cellX + 1, cellY + 1, cellX + 5, cellY + 5, 0xFF303044);
+            graphics.fill(cellX + 2, cellY + 2, cellX + 4, cellY + 4, color);
+        }
+        if (!state.recipeOptions().isEmpty()) {
+            graphics.fill(cellX + 1, cellY + SLOT_SIZE - 5, cellX + 5, cellY + SLOT_SIZE - 1, 0xFF303044);
+            graphics.fill(cellX + 2, cellY + SLOT_SIZE - 4, cellX + 4, cellY + SLOT_SIZE - 2, MARKER_RECIPE_OPTIONS);
+        }
+        graphics.pose().popPose();
     }
 
     /** Renders an item icon at 75% size so one input and one output share a single slot. */
@@ -717,8 +858,9 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     }
 
     private void renderMainTabs(GuiGraphics graphics, int mouseX, int mouseY) {
-        renderMainTab(graphics, 0, Icon.WRENCH, settingsPage, mouseX, mouseY);
-        renderMainTab(graphics, 1, Icon.PATTERN_ACCESS_SHOW, !settingsPage, mouseX, mouseY);
+        renderMainTab(graphics, MainTab.SETTINGS.ordinal(), Icon.WRENCH, mainTab == MainTab.SETTINGS, mouseX, mouseY);
+        renderMainTab(graphics, MainTab.RECIPES.ordinal(), Icon.PATTERN_ACCESS_SHOW, recipesTab(), mouseX, mouseY);
+        renderMainTab(graphics, MainTab.RULES.ordinal(), Icon.BLACKLIST, mainTab == MainTab.RULES, mouseX, mouseY);
     }
 
     private void renderMainTab(
@@ -741,9 +883,6 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
 
     private void updateAllButton() {
         if (allButton != null) {
-            allButton.setMessage(Component.translatable(menu.isAllSelected()
-                    ? "gui.aeallpattern.aggregate_selection.deselect_all"
-                    : "gui.aeallpattern.aggregate_selection.select_all"));
             allButton.active = !searchDirty && !searchPending && menu.totalRecipeCount() > 0;
         }
     }
@@ -754,7 +893,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     }
 
     private void updatePageButtons() {
-        boolean visible = !settingsPage && resultPageCount > 1;
+        boolean visible = recipesTab() && resultPageCount > 1;
         if (previousPageButton != null) {
             previousPageButton.visible = visible;
             previousPageButton.active = !searchDirty && !searchPending && currentResultPage > 0;
@@ -784,9 +923,17 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
                     mouseY);
             return;
         }
+        if (inMainTab(mouseX, mouseY, 2)) {
+            graphics.renderTooltip(font, Component.translatable(RULES_KEY + "tab"), mouseX, mouseY);
+            return;
+        }
+        if (mainTab == MainTab.RULES) {
+            renderRulesTooltip(graphics, mouseX, mouseY);
+            return;
+        }
         // The settings page owns its widget tooltips. Pattern cells only exist on the
         // selection page, even though their coordinates overlap the settings controls.
-        if (settingsPage) {
+        if (!recipesTab()) {
             return;
         }
         int slotIndex = slotIndexAt(mouseX, mouseY);
@@ -799,9 +946,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         }
         AggregatePatternSelectionMenu.Entry entry = menu.entries().get(entryIndex);
         List<Component> lines = new ArrayList<>();
-        lines.add(entry.outputs().isEmpty()
-                ? Component.literal(entry.patternId())
-                : entry.outputs().get(0).what().getDisplayName());
+        lines.add(entryName(entry));
         lines.add(Component.translatable("gui.aeallpattern.aggregate_selection.inputs")
                 .withStyle(ChatFormatting.GRAY));
         entry.inputs().stream().limit(9).forEach(stack ->
@@ -827,7 +972,44 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
                             + entry.excludedBy().name().toLowerCase(java.util.Locale.ROOT))
                     .withStyle(ChatFormatting.GOLD));
         }
+        addRuleTooltipLines(lines, menu.tileState(entryIndex));
         graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+    }
+
+    /** What decided the tile (a rule or a manual pin) and how many own options it has. */
+    private void addRuleTooltipLines(List<Component> lines, AggregatePatternSelectionMenu.TileState state) {
+        if (state == null) {
+            return;
+        }
+        if (state.decider() == RuleEvaluator.Decider.MANUAL && state.manual() != ManualState.FOLLOW) {
+            boolean on = state.manual() == ManualState.FORCED_ON;
+            lines.add(Component.translatable(RULES_KEY + (on ? "manual_on" : "manual_off"))
+                    .withStyle(on ? ChatFormatting.AQUA : ChatFormatting.GRAY));
+        } else if (state.decider() == RuleEvaluator.Decider.RULE) {
+            List<RecipeRule> rules = menu.rules();
+            String query = state.ruleIndex() >= 0 && state.ruleIndex() < rules.size()
+                    ? rules.get(state.ruleIndex()).query()
+                    : "?";
+            lines.add(Component.translatable(RULES_KEY + "rule_decided", "#" + (state.ruleIndex() + 1), query)
+                    .withStyle(state.published() ? ChatFormatting.BLUE : ChatFormatting.RED));
+        }
+        if (!state.recipeOptions().isEmpty()) {
+            lines.add(Component.translatable(RULES_KEY + "recipe_options", state.recipeOptions().count())
+                    .withStyle(ChatFormatting.GOLD));
+        }
+    }
+
+    private void renderRulesTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (newRuleButton != null && !newRuleButton.active && newRuleButton.isMouseOver(mouseX, mouseY)) {
+            graphics.renderTooltip(font,
+                    Component.translatable(RULES_KEY + "limit_reached", AggregatePatternRules.MAX_RULES),
+                    mouseX, mouseY);
+            return;
+        }
+        Component query = rulesPanel == null ? null : rulesPanel.tooltip(mouseX, mouseY);
+        if (query != null) {
+            graphics.renderTooltip(font, query, mouseX, mouseY);
+        }
     }
 
     private static String describe(GenericStack stack) {
@@ -857,7 +1039,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         graphics.fill(leftPos, topPos, leftPos + imageWidth, topPos + imageHeight, PANEL_BG);
         graphics.renderOutline(leftPos, topPos, imageWidth, imageHeight, PANEL_BORDER);
         graphics.renderOutline(leftPos + 3, topPos + 3, imageWidth - 6, imageHeight - 6, PANEL_INNER);
-        if (!settingsPage) {
+        if (recipesTab()) {
             int searchX = leftPos + 10;
             int searchY = topPos + SEARCH_TOP - 2;
             graphics.fill(searchX, searchY, searchX + searchFieldWidth,
@@ -877,7 +1059,10 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
         graphics.drawString(font, title, titleLabelX, titleLabelY, 0xFF3A3A50, false);
 
-        if (settingsPage) {
+        if (mainTab == MainTab.RULES) {
+            return;
+        }
+        if (mainTab == MainTab.SETTINGS) {
             if (AggregatePatternConfigScreen.anyFilterRuleOn(menu.getOptions())) {
                 int lineY = 199;
                 for (var line : font.split(AggregatePatternConfigScreen.filterStatus(menu.filterCounters()),
@@ -900,8 +1085,8 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
                         "gui.aeallpattern.aggregate_selection.selected_count",
                         menu.selectedCount(), menu.totalRecipeCount())
                 .getString();
-        int countX = allButton != null
-                ? (allButton.getX() - leftPos + allButton.getWidth() + 8)
+        int countX = searchToRuleButton != null
+                ? (searchToRuleButton.getX() - leftPos + searchToRuleButton.getWidth() + 8)
                 : 82;
         boolean showPagination = resultPageCount > 1;
         int countRight = showPagination ? pageControlsStartX() - 4 : imageWidth - 8;

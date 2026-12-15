@@ -24,7 +24,8 @@ public final class TriStateOptionButton extends AbstractButton {
         this.label = label;
         this.value = initial;
         this.onChange = onChange;
-        setTooltip(Tooltip.create(details));
+        // The narrow editor columns truncate the label, so the tooltip repeats it in full.
+        setTooltip(Tooltip.create(label.copy().append("\n").append(details)));
     }
 
     @Nullable

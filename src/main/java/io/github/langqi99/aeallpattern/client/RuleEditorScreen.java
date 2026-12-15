@@ -42,7 +42,9 @@ public final class RuleEditorScreen extends Screen {
     };
     private static final long PREVIEW_DEBOUNCE_MS = 300;
     private static final int PANEL_WIDTH = 320;
-    private static final int ROW = 20;
+    /** Three option columns at an 18 px pitch keep both modes within 240 GUI px (auto scale, 1080p). */
+    private static final int OPTION_COLUMNS = 3;
+    private static final int ROW = 18;
     private static final String KEY = "gui.aeallpattern.aggregate_rules.editor.";
 
     private final AggregatePatternSelectionScreen parent;
@@ -112,7 +114,8 @@ public final class RuleEditorScreen extends Screen {
         int actionY = scopeY + 24;
         countY = actionY + 24;
         int optionsY = recipeMode ? 28 : countY + 14;
-        int buttonsY = optionsY + (showOptions() ? 7 * ROW : 0) + 6;
+        int optionRows = (OPTION_KEYS.length + OPTION_COLUMNS - 1) / OPTION_COLUMNS;
+        int buttonsY = optionsY + (showOptions() ? optionRows * ROW : 0) + 6;
         panelHeight = buttonsY + 28;
         top = Math.max(4, (height - panelHeight) / 2);
         if (!recipeMode) {
@@ -179,12 +182,13 @@ public final class RuleEditorScreen extends Screen {
     }
 
     private void addOptionButtons(int startY) {
-        int columnWidth = (PANEL_WIDTH - 20 - 2) / 2;
+        int columnWidth = (PANEL_WIDTH - 20 - 2 * (OPTION_COLUMNS - 1)) / OPTION_COLUMNS;
         for (int bit = 0; bit < OPTION_KEYS.length; bit++) {
             int bitIndex = bit;
             String base = "gui.aeallpattern.aggregate_config." + OPTION_KEYS[bit];
             addRenderableWidget(new TriStateOptionButton(
-                    left + 10 + (bit % 2) * (columnWidth + 2), startY + (bit / 2) * ROW, columnWidth,
+                    left + 10 + (bit % OPTION_COLUMNS) * (columnWidth + 2), startY + (bit / OPTION_COLUMNS) * ROW,
+                    columnWidth,
                     Component.translatable(base), Component.translatable(base + ".tooltip"),
                     overrides.get(bit), value -> overrides = overrides.with(bitIndex, value)));
         }
