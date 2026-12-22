@@ -2421,6 +2421,39 @@ public final class CoreGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 80)
+    public static void undecodableRulesAreLeftUntouched(GameTestHelper helper) {
+        ItemStack aggregate = rulesAggregate(helper, "rules_undecodable_machine", List.of(
+                libraryRefreshRecipe("a", Items.IRON_INGOT),
+                libraryRefreshRecipe("b", Items.GOLD_INGOT)));
+        ModDataComponents.setAggregatePatternRules(aggregate,
+                AggregatePatternRules.EMPTY.withManual("a", ManualState.FORCED_OFF));
+        // A blank id is rejected by the decoder.
+        var blankIds = new net.minecraft.nbt.ListTag();
+        blankIds.add(net.minecraft.nbt.StringTag.valueOf(" "));
+        aggregate.getTag().getCompound("aeallpattern").getCompound("aggregate_pattern_rules")
+                .put("forced_off", blankIds);
+        net.minecraft.nbt.CompoundTag before = aggregate.getTag().copy();
+
+        assertValueEqual(helper, AggregatePatternExpander.expand(aggregate, helper.getLevel()).size(), 2,
+                "undecodable rules were not treated as empty");
+        assertValueEqual(helper, aggregate.getTag(), before, "undecodable rules were rewritten or cleared");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void rulesSyncUnlocksRuleRowButtons(GameTestHelper helper) {
+        ItemStack aggregate = rulesAggregate(helper, "rules_pending_machine",
+                List.of(libraryRefreshRecipe("a", Items.IRON_INGOT)));
+        var menu = filterSelectionMenu(filterMenuPlayer(helper, aggregate), aggregate, helper);
+        helper.assertFalse(menu.isRuleEditPending(), "a new menu blocks rule edits");
+        menu.markRuleEditPending();
+        helper.assertTrue(menu.isRuleEditPending(), "a sent rule edit did not block further edits");
+        menu.setRules(List.of(), List.of());
+        helper.assertFalse(menu.isRuleEditPending(), "the rules sync did not unblock rule edits");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
     public static void migratedInvertedSelectionKeepsVirtualIds(GameTestHelper helper) {
         var level = helper.getLevel();
         List<AggregateRecipe> recipes = List.of(

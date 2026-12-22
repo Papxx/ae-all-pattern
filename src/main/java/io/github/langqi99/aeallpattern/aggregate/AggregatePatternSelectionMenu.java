@@ -1,6 +1,7 @@
 package io.github.langqi99.aeallpattern.aggregate;
 import io.github.langqi99.aeallpattern.network.BindingNetwork;
 
+import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import io.github.langqi99.aeallpattern.aggregate.filter.ExclusionReason;
 import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilterResult;
@@ -23,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import javax.annotation.Nullable;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
@@ -62,6 +64,8 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     private AggregatePatternRules rules;
     /** Client: catalog match count per rule from the last rules sync. */
     private List<Integer> ruleMatchCounts = List.of();
+    /** Client: a rule row edit was sent and its rules sync has not arrived, so row indices may be stale. */
+    private boolean ruleEditPending;
     @Nullable
     private UUID previewRequestId;
     private int previewCount = -1;
@@ -332,6 +336,16 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     public void setRules(List<RecipeRule> rules, List<Integer> matchCounts) {
         this.rules = new AggregatePatternRules(rules, Map.of(), Map.of());
         this.ruleMatchCounts = List.copyOf(matchCounts);
+        this.ruleEditPending = false;
+    }
+
+    /** Client side: blocks further rule row buttons until the next {@link #setRules}. */
+    public void markRuleEditPending() {
+        ruleEditPending = true;
+    }
+
+    public boolean isRuleEditPending() {
+        return ruleEditPending;
     }
 
     /** Client side: stores the answer to a rule preview request. */
@@ -377,8 +391,9 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         List<AggregateRecipe> recipes = catalog();
         // Search runs over the complete recipe list with no cap: the user wants to search
         // every stored pattern, not just the initially synced subset.
+        Function<AEKey, String> names = AggregatePatternSearch.cachingNameLookup();
         List<AggregateRecipe> filteredRecipes = AggregatePatternSearch.filterRecipes(
-                recipes, searchText, searchMode, Integer.MAX_VALUE);
+                recipes, searchText, searchMode, Integer.MAX_VALUE, names);
         int resultPageCount = pageCount(filteredRecipes.size());
         int resultPageIndex = io.github.langqi99.aeallpattern.util.CompatMath.clamp(requestedPageIndex, 0, resultPageCount - 1);
         // Never expands here: until the analysis is ready entries go out unmarked and the search
@@ -387,7 +402,7 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         List<Entry> filtered = entriesFromRecipes(
                 filteredRecipes, resultPageIndex, filter == null ? RecipeSetFilterResult.EMPTY : filter);
         int pageFrom = (int) Math.min(filteredRecipes.size(), (long) resultPageIndex * uiPageSize());
-        CompiledRules compiled = CompiledRules.of(rules);
+        CompiledRules compiled = CompiledRules.of(rules, names);
         AggregatePatternOptions base = currentOptions();
         List<TileState> states = new ArrayList<>(filtered.size());
         int published = 0;
@@ -567,7 +582,7 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
 
     /** Server side: answers how many catalog recipes a rule query would match; -1 for an invalid query. */
     public int previewRule(ServerPlayer player, UUID requestId, String query, AggregateSearchMode scope) {
-        int count = ruleMatchCount(query, scope);
+        int count = ruleMatchCount(catalog(), query, scope, AggregatePatternSearch.cachingNameLookup());
         BindingNetwork.sendToPlayer(player, new AggregateRulePreviewResultPayload(requestId, count));
         return count;
     }
@@ -575,17 +590,20 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     /** Server side: sends the rule list with the catalog match count of every rule. */
     public void sendRulesSync(ServerPlayer player) {
         List<Integer> counts = new ArrayList<>(rules.rules().size());
+        List<AggregateRecipe> recipes = catalog();
+        Function<AEKey, String> names = AggregatePatternSearch.cachingNameLookup();
         for (RecipeRule rule : rules.rules()) {
-            counts.add(ruleMatchCount(rule.query(), rule.scope()));
+            counts.add(ruleMatchCount(recipes, rule.query(), rule.scope(), names));
         }
         BindingNetwork.sendToPlayer(player, new AggregateRulesSyncPayload(rules.rules(), counts));
     }
 
-    private int ruleMatchCount(@Nullable String query, @Nullable AggregateSearchMode scope) {
+    private static int ruleMatchCount(List<AggregateRecipe> recipes, @Nullable String query,
+            @Nullable AggregateSearchMode scope, Function<AEKey, String> names) {
         if (query == null || query.isBlank() || query.length() > RecipeRule.MAX_QUERY_LENGTH || scope == null) {
             return -1;
         }
-        return AggregatePatternSearch.filterRecipes(catalog(), query, scope, Integer.MAX_VALUE).size();
+        return AggregatePatternSearch.filterRecipes(recipes, query, scope, Integer.MAX_VALUE, names).size();
     }
 
     /**

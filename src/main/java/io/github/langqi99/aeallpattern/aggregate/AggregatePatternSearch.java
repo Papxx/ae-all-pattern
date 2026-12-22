@@ -50,12 +50,18 @@ public final class AggregatePatternSearch {
     /** Searches the complete catalog in the chosen scope before any UI paging is applied. */
     public static List<AggregateRecipe> filterRecipes(
             List<AggregateRecipe> recipes, String searchText, AggregateSearchMode mode, int limit) {
+        return filterRecipes(recipes, searchText, mode, limit, cachingNameLookup());
+    }
+
+    /** Same, with a name lookup shared by every search of one operation. */
+    public static List<AggregateRecipe> filterRecipes(
+            List<AggregateRecipe> recipes, String searchText, AggregateSearchMode mode, int limit,
+            Function<AEKey, String> lowerCaseName) {
         int safeLimit = Math.max(0, limit);
         if (searchText == null || searchText.isBlank()) {
             return recipes.subList(0, Math.min(safeLimit, recipes.size()));
         }
         SearchQuery query = SearchQuery.parse(searchText);
-        Function<AEKey, String> lowerCaseName = cachingNameLookup();
         List<AggregateRecipe> matched = new ArrayList<>(Math.min(safeLimit, recipes.size()));
         for (AggregateRecipe recipe : recipes) {
             if (matched.size() >= safeLimit) {

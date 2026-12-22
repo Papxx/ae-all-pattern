@@ -239,7 +239,7 @@ final class RulesTabPanel {
             return false;
         }
         int button = buttonAt(index, mouseX, mouseY);
-        if (button < 0 || !buttonActive(index, button)) {
+        if (button < 0 || menu.isRuleEditPending() || !buttonActive(index, button)) {
             return button >= 0;
         }
         Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
@@ -257,7 +257,8 @@ final class RulesTabPanel {
         return true;
     }
 
-    private static void send(AggregateRuleEditPayload.Op op, int index) {
+    private void send(AggregateRuleEditPayload.Op op, int index) {
+        menu.markRuleEditPending();
         BindingNetwork.sendToServer(new AggregateRuleEditPayload(op, index, null));
     }
 
