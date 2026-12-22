@@ -13,7 +13,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import javax.annotation.Nullable;
 
@@ -50,16 +49,16 @@ public record AggregatePatternRules(
             Codec.INT_STREAM.xmap(stream -> stream.toArray(), Arrays::stream);
 
     private record Raw(List<RecipeRule> rules, List<String> forcedOn, List<String> forcedOff,
-            Optional<int[]> baselineOff, List<OptionsEntry> options) {
+            int[] baselineOff, List<OptionsEntry> options) {
     }
 
     /** Decoding rejects invalid data with an error result instead of throwing. */
     public static final Codec<AggregatePatternRules> CODEC = RecordCodecBuilder.<Raw>create(instance -> instance.group(
-            RecipeRule.CODEC.listOf().optionalFieldOf("rules", List.of()).forGetter(Raw::rules),
-            Codec.STRING.listOf().optionalFieldOf("forced_on", List.of()).forGetter(Raw::forcedOn),
-            Codec.STRING.listOf().optionalFieldOf("forced_off", List.of()).forGetter(Raw::forcedOff),
-            INT_ARRAY_CODEC.optionalFieldOf("baseline_off").forGetter(Raw::baselineOff),
-            OPTIONS_ENTRY_CODEC.listOf().optionalFieldOf("recipe_options", List.of()).forGetter(Raw::options)
+            StrictFields.optional(RecipeRule.CODEC.listOf(), "rules", List.of()).forGetter(Raw::rules),
+            StrictFields.optional(Codec.STRING.listOf(), "forced_on", List.of()).forGetter(Raw::forcedOn),
+            StrictFields.optional(Codec.STRING.listOf(), "forced_off", List.of()).forGetter(Raw::forcedOff),
+            StrictFields.optional(INT_ARRAY_CODEC, "baseline_off", new int[0]).forGetter(Raw::baselineOff),
+            StrictFields.optional(OPTIONS_ENTRY_CODEC.listOf(), "recipe_options", List.of()).forGetter(Raw::options)
     ).apply(instance, Raw::new)).flatXmap(
             raw -> {
                 try {
@@ -67,7 +66,7 @@ public record AggregatePatternRules(
                     raw.forcedOn.forEach(id -> manual.put(id, true));
                     raw.forcedOff.forEach(id -> manual.put(id, false));
                     Set<Integer> baseline = new HashSet<>();
-                    raw.baselineOff.ifPresent(hashes -> Arrays.stream(hashes).forEach(baseline::add));
+                    Arrays.stream(raw.baselineOff).forEach(baseline::add);
                     Map<String, OptionOverrides> options = new LinkedHashMap<>();
                     raw.options.forEach(entry -> options.put(entry.id, entry.overrides));
                     return DataResult.success(new AggregatePatternRules(raw.rules, manual, options, baseline));
@@ -80,8 +79,7 @@ public record AggregatePatternRules(
                 List<String> forcedOff = new ArrayList<>();
                 rules.manual.forEach((id, on) -> (on ? forcedOn : forcedOff).add(id));
                 // Sorted, so equal values always encode to equal tags.
-                Optional<int[]> baseline = rules.baselineOff.isEmpty() ? Optional.empty()
-                        : Optional.of(rules.baselineOff.stream().mapToInt(Integer::intValue).sorted().toArray());
+                int[] baseline = rules.baselineOff.stream().mapToInt(Integer::intValue).sorted().toArray();
                 List<OptionsEntry> options = new ArrayList<>();
                 rules.recipeOptions.forEach((id, overrides) -> options.add(new OptionsEntry(id, overrides)));
                 return DataResult.success(new Raw(rules.rules, forcedOn, forcedOff, baseline, options));
@@ -326,9 +324,10 @@ public record AggregatePatternRules(
     /**
      * The legacy selection the effective manual states alone represent over {@code currentIds},
      * reconciled. Forced-off recipes are disabled; forced-on and following recipes are enabled.
-     * Used to keep virtual ids of migrated patterns identical. Storage mode is inverted when any
-     * forced-on state exists, which is what {@link #migrate} produces from an inverted selection,
-     * so that equal-cost ties reconcile exactly as the original selection did.
+     * Used to keep virtual ids of migrated patterns identical. Storage mode is inverted when a
+     * migration baseline or any forced-on state exists, which is what {@link #migrate} produces
+     * from an inverted selection, so that equal-cost ties reconcile exactly as the original
+     * selection did.
      */
     public AggregatePatternSelection legacySelection(Collection<String> currentIds) {
         LinkedHashSet<String> current = new LinkedHashSet<>();
@@ -337,7 +336,7 @@ public record AggregatePatternRules(
                 current.add(id);
             }
         }
-        boolean inverted = false;
+        boolean inverted = !baselineOff.isEmpty();
         List<String> enabled = new ArrayList<>();
         List<String> disabled = new ArrayList<>();
         for (String id : current) {

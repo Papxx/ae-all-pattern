@@ -39,7 +39,7 @@ public record RecipeRule(String query, AggregateSearchMode scope, RuleAction act
             Codec.STRING.fieldOf("query").forGetter(Raw::query),
             SCOPE_CODEC.fieldOf("scope").forGetter(Raw::scope),
             ACTION_CODEC.fieldOf("action").forGetter(Raw::action),
-            OptionOverrides.CODEC.optionalFieldOf("overrides", OptionOverrides.NONE).forGetter(Raw::overrides)
+            StrictFields.optional(OptionOverrides.CODEC, "overrides", OptionOverrides.NONE).forGetter(Raw::overrides)
     ).apply(instance, Raw::new)).flatXmap(
             raw -> {
                 try {

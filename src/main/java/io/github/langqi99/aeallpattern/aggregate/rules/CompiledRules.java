@@ -120,17 +120,29 @@ public final class CompiledRules {
         }
         int manualHash = 0;
         for (Map.Entry<String, Boolean> entry : rules.manual().entrySet()) {
-            manualHash += 31 * entry.getKey().hashCode() + (entry.getValue() ? 1 : 2);
+            manualHash += mix(mix(entry.getKey().hashCode()) + (entry.getValue() ? 1 : 2));
         }
         int optionsHash = 0;
         for (Map.Entry<String, OptionOverrides> entry : rules.recipeOptions().entrySet()) {
-            optionsHash += entry.getKey().hashCode() ^ overridesHash(entry.getValue());
+            optionsHash += mix(31 * mix(entry.getKey().hashCode()) + overridesHash(entry.getValue()));
         }
         int baselineHash = 0;
         for (int idHash : rules.baselineOff()) {
-            baselineHash += idHash;
+            baselineHash += mix(idHash);
         }
         return 31 * (31 * (31 * hash + manualHash) + optionsHash) + baselineHash;
+    }
+
+    /**
+     * MurmurHash3 finalizer. Map entries are summed to be order-independent; without mixing, ids
+     * that differ only in a counter cancel each other out.
+     */
+    private static int mix(int value) {
+        value ^= value >>> 16;
+        value *= 0x85ebca6b;
+        value ^= value >>> 13;
+        value *= 0xc2b2ae35;
+        return value ^ value >>> 16;
     }
 
     private static int overridesHash(OptionOverrides overrides) {

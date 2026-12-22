@@ -230,4 +230,31 @@ class AggregatePatternRulesTest {
         assertTrue(bytes.size() < 64 * 1024, "migrated tag is " + bytes.size() + " bytes");
         assertEquals(old.reconciled(ids), r.legacySelection(ids));
     }
+
+    /** A present but unreadable field must fail the whole value, or the store would erase it. */
+    @Test
+    void codecRejectsUnreadablePresentFields() {
+        for (String json : List.of(
+                "{\"rules\":[{\"query\":\"x\",\"scope\":\"outputs\",\"action\":\"future_action\"}]}",
+                "{\"rules\":[{\"query\":\"x\",\"scope\":\"outputs\",\"action\":\"exclude\"},"
+                        + "{\"query\":\" \",\"scope\":\"outputs\",\"action\":\"exclude\"}],\"forced_off\":[\"a\"]}",
+                "{\"rules\":[{\"query\":\"x\",\"scope\":\"outputs\",\"action\":\"set_options\",\"overrides\":{\"set\":\"?\"}}]}",
+                "{\"forced_on\":5}",
+                "{\"baseline_off\":\"?\"}")) {
+            assertTrue(AggregatePatternRules.CODEC.parse(JsonOps.INSTANCE, com.google.gson.JsonParser.parseString(json))
+                    .result().isEmpty(), json);
+        }
+        assertEquals(AggregatePatternRules.EMPTY, AggregatePatternRules.CODEC.parse(JsonOps.INSTANCE,
+                com.google.gson.JsonParser.parseString("{}")).result().orElseThrow());
+    }
+
+    @Test
+    void legacySelectionKeepsInvertedModeAcrossNoOpClicksAtTies() {
+        var current = List.of("a", "b");
+        var old = new AggregatePatternSelection(true, List.of("a"));
+        var clicked = AggregatePatternRules.migrate(old, current)
+                .withManual("a", ManualState.FORCED_OFF)
+                .withManual("a", ManualState.FOLLOW);
+        assertEquals(old.reconciled(current), clicked.legacySelection(current));
+    }
 }

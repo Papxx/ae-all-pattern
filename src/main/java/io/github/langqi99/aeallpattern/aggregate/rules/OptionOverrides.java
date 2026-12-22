@@ -15,8 +15,8 @@ public record OptionOverrides(int setMask, int valueMask) {
     public static final OptionOverrides NONE = new OptionOverrides(0, 0);
 
     public static final Codec<OptionOverrides> CODEC = RecordCodecBuilder.create(instance -> instance.group(
-            Codec.INT.optionalFieldOf("set", 0).forGetter(OptionOverrides::setMask),
-            Codec.INT.optionalFieldOf("value", 0).forGetter(OptionOverrides::valueMask)
+            StrictFields.optional(Codec.INT, "set", 0).forGetter(OptionOverrides::setMask),
+            StrictFields.optional(Codec.INT, "value", 0).forGetter(OptionOverrides::valueMask)
     ).apply(instance, OptionOverrides::new));
 
     public static final FriendlyStreamCodec<OptionOverrides> STREAM_CODEC = FriendlyStreamCodec.of(

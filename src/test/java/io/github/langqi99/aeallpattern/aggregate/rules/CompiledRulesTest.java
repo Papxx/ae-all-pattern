@@ -24,7 +24,7 @@ class CompiledRulesTest {
     /** The hash ends up in virtual pattern ids; it must never change between releases. */
     @Test
     void stableHashIsPinned() {
-        assertEquals(-2031251948, CompiledRules.of(fixedRules()).stableHash());
+        assertEquals(391499064, CompiledRules.of(fixedRules()).stableHash());
     }
 
     @Test
@@ -45,5 +45,22 @@ class CompiledRulesTest {
         assertNotSame(first, second);
         assertSame(first.rules(), second.rules());
         assertEquals(first.stableHash(), second.stableHash());
+    }
+
+    /** The hash is also the expansion cache key, so structured ids must not cancel each other out. */
+    @Test
+    void stableHashSeparatesSwappedStatesAndEqualIdSums() {
+        var off = ManualState.FORCED_OFF;
+        var on = ManualState.FORCED_ON;
+        var empty = AggregatePatternRules.EMPTY;
+        assertNotEquals(CompiledRules.of(empty.withManual("a", on).withManual("b", off)).stableHash(),
+                CompiledRules.of(empty.withManual("a", off).withManual("b", on)).stableHash());
+        assertNotEquals(CompiledRules.of(empty.withManual("x/r1", off).withManual("x/r4", off)).stableHash(),
+                CompiledRules.of(empty.withManual("x/r2", off).withManual("x/r3", off)).stableHash());
+        var ids = List.of("x/r0", "x/r1", "x/r2", "x/r3", "x/r4");
+        var base = AggregatePatternRules.migrate(new AggregatePatternSelection(true, List.of("x/r0")), ids);
+        assertNotEquals(
+                CompiledRules.of(base.withManual("x/r1", ManualState.FOLLOW).withManual("x/r4", ManualState.FOLLOW)).stableHash(),
+                CompiledRules.of(base.withManual("x/r2", ManualState.FOLLOW).withManual("x/r3", ManualState.FOLLOW)).stableHash());
     }
 }
