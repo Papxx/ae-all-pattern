@@ -41,8 +41,9 @@ import org.jetbrains.annotations.NotNull;
  * tiles so clicks feel instant, exactly like the option menu.
  */
 public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
-    /** Negative clickMenuButton ids are reserved for bulk actions and option toggles. */
-    public static final int RESET_MANUAL = -3;
+    /** Tile index of {@link #clickTile} that resets the manual states of the current view. */
+    public static final int RESET_MANUAL = -1;
+    /** clickMenuButton only carries option toggles; tile clicks travel as their own payload. */
     private static final int OPTION_BUTTON_BASE = -100;
     private static final int OPTION_FLAG_MASK = (1 << AggregatePatternOptions.FLAG_BITS) - 1;
 
@@ -97,28 +98,54 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
 
     /**
      * Rule outcome of one visible tile: whether the recipe is published, its manual state, what
-     * decided it ({@code ruleIndex} is -1 unless {@code decider == RULE}) and its own options.
+     * decided it ({@code ruleIndex} is -1 unless {@code decider == RULE}), its own options, and the
+     * first exclude rule matching it regardless of its manual state ({@code excludingRule}, -1 when
+     * the rules alone publish it), which lets the client predict the next tile click.
      */
     public record TileState(boolean published, ManualState manual, RuleEvaluator.Decider decider, int ruleIndex,
-            OptionOverrides recipeOptions) {
+            OptionOverrides recipeOptions, int excludingRule) {
         public TileState {
             if (manual == null || decider == null) {
                 throw new IllegalArgumentException("tile state needs a manual state and a decider");
             }
             recipeOptions = recipeOptions == null ? OptionOverrides.NONE : recipeOptions;
+            excludingRule = Math.max(-1, excludingRule);
         }
 
         /** Rebuilds a tile state whose decider is implied by the manual state and rule index. */
         public static TileState of(boolean published, ManualState manual, int ruleIndex, OptionOverrides recipeOptions) {
+            int excludingRule = manual == ManualState.FOLLOW && !published ? ruleIndex : -1;
+            return of(published, manual, ruleIndex, recipeOptions, excludingRule);
+        }
+
+        public static TileState of(boolean published, ManualState manual, int ruleIndex, OptionOverrides recipeOptions,
+                int excludingRule) {
             RuleEvaluator.Decider decider = manual != ManualState.FOLLOW
                     ? RuleEvaluator.Decider.MANUAL
                     : ruleIndex >= 0 ? RuleEvaluator.Decider.RULE : RuleEvaluator.Decider.NONE;
             return new TileState(published, manual, decider, decider == RuleEvaluator.Decider.RULE ? ruleIndex : -1,
-                    recipeOptions);
+                    recipeOptions, excludingRule);
         }
 
-        public TileState withPublished(boolean published) {
-            return new TileState(published, manual, decider, ruleIndex, recipeOptions);
+        /** Whether the rules alone, ignoring the manual state, publish the recipe. */
+        public boolean rulesPublish() {
+            return excludingRule < 0;
+        }
+
+        /**
+         * The state after one tile click, as the server's cycledManual decides it: FOLLOW
+         * becomes the forced opposite of the rules, a forced state the rules disagree with returns
+         * to FOLLOW, and one they agree with flips. Publication always flips.
+         */
+        public TileState clicked() {
+            boolean nowPublished = !published;
+            if (manual != ManualState.FOLLOW && (manual == ManualState.FORCED_ON) != rulesPublish()) {
+                return new TileState(nowPublished, ManualState.FOLLOW,
+                        nowPublished ? RuleEvaluator.Decider.NONE : RuleEvaluator.Decider.RULE,
+                        nowPublished ? -1 : excludingRule, recipeOptions, excludingRule);
+            }
+            return new TileState(nowPublished, nowPublished ? ManualState.FORCED_ON : ManualState.FORCED_OFF,
+                    RuleEvaluator.Decider.MANUAL, -1, recipeOptions, excludingRule);
         }
     }
 
@@ -371,7 +398,7 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
                 published++;
             }
             if (index >= pageFrom && index < pageFrom + filtered.size()) {
-                states.add(tileState(recipe.patternId(), resolution));
+                states.add(tileState(recipe, resolution, compiled));
             }
         }
         this.entries = List.copyOf(filtered);
@@ -428,6 +455,7 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         return hand == null ? ItemStack.EMPTY : inventory.player.getItemInHand(hand);
     }
 
+    /** Option toggles only; tile clicks and the manual reset go through {@link #clickTile}. */
     @Override
     public boolean clickMenuButton(@NotNull Player player, int id) {
         int optionIndex = OPTION_BUTTON_BASE - id;
@@ -435,22 +463,28 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
                 && optionIndex <= AggregatePatternConfigMenu.TOGGLE_SKIP_HIDDEN_RECIPES) {
             return toggleOption(player, optionIndex);
         }
+        return false;
+    }
 
-        // The client only needs an optimistic update for the visible page. Its manual states are
-        // intentionally not sent in the open-screen packet; the authoritative copy remains in
-        // this server-side menu and every search page includes the tile states.
+    /**
+     * Clicks the visible tile at {@code index}, or resets the manual states of the current view
+     * for {@link #RESET_MANUAL}. The client only applies an optimistic update to the visible page;
+     * the authoritative manual states stay in this server-side menu and every search page
+     * includes the tile states.
+     */
+    public boolean clickTile(Player player, int index) {
         if (player.level().isClientSide()) {
-            return clickClientEntry(id);
+            return clickClientEntry(index);
         }
         if (!isSelectable(stack())) {
             return false;
         }
 
         AggregatePatternRules updated;
-        if (id == RESET_MANUAL) {
+        if (index == RESET_MANUAL) {
             updated = filteredView ? rules.withoutManual(searchHitIds()) : rules.withoutAllManual();
-        } else if (id >= 0 && id < entries.size()) {
-            updated = cycledManual(entries.get(id).patternId());
+        } else if (index >= 0 && index < entries.size()) {
+            updated = cycledManual(entries.get(index).patternId());
         } else {
             return false;
         }
@@ -458,16 +492,24 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         return true;
     }
 
-    /** FOLLOW becomes the state the rules would not give; any forced state returns to FOLLOW. */
+    /**
+     * Every click flips publication: FOLLOW becomes the forced opposite of the rules, a forced
+     * state the rules disagree with returns to FOLLOW, and one they agree with is flipped.
+     */
     private AggregatePatternRules cycledManual(String patternId) {
-        if (rules.manualState(patternId) != ManualState.FOLLOW) {
-            return rules.withManual(patternId, ManualState.FOLLOW);
-        }
+        ManualState current = rules.manualState(patternId);
         AggregateRecipe recipe = catalogById().get(patternId);
         CompiledRules compiled = CompiledRules.of(rules);
         boolean byRules = recipe == null || RuleEvaluator.wouldPublishByRules(
                 patternId, rules, index -> compiled.matches(index, recipe));
-        return rules.withManual(patternId, byRules ? ManualState.FORCED_OFF : ManualState.FORCED_ON);
+        if (current == ManualState.FOLLOW) {
+            return rules.withManual(patternId, byRules ? ManualState.FORCED_OFF : ManualState.FORCED_ON);
+        }
+        boolean forcedOn = current == ManualState.FORCED_ON;
+        if (forcedOn != byRules) {
+            return rules.withManual(patternId, ManualState.FOLLOW);
+        }
+        return rules.withManual(patternId, forcedOn ? ManualState.FORCED_OFF : ManualState.FORCED_ON);
     }
 
     private boolean clickClientEntry(int id) {
@@ -478,8 +520,9 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
             return false;
         }
         List<TileState> updatedStates = new ArrayList<>(tileStates);
-        boolean published = !updatedStates.get(id).published();
-        updatedStates.set(id, updatedStates.get(id).withPublished(published));
+        TileState clicked = updatedStates.get(id).clicked();
+        boolean published = clicked.published();
+        updatedStates.set(id, clicked);
         tileStates = List.copyOf(updatedStates);
         selectedEntryCount = io.github.langqi99.aeallpattern.util.CompatMath.clamp(
                 selectedEntryCount + (published ? 1 : -1), 0, totalEntryCount);
@@ -583,17 +626,26 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
             if (recipe == null) {
                 ManualState manual = rules.manualState(entry.patternId());
                 states.add(TileState.of(manual != ManualState.FORCED_OFF, manual, -1,
-                        rules.recipeOptions().get(entry.patternId())));
+                        rules.recipeOptions().get(entry.patternId()), -1));
             } else {
-                states.add(tileState(entry.patternId(), compiled.resolve(recipe, base)));
+                states.add(tileState(recipe, compiled.resolve(recipe, base), compiled));
             }
         }
         return List.copyOf(states);
     }
 
-    private TileState tileState(String patternId, RuleEvaluator.Resolution resolution) {
-        return new TileState(resolution.published(), rules.manualState(patternId), resolution.decider(),
-                resolution.ruleIndex(), rules.recipeOptions().get(patternId));
+    private TileState tileState(AggregateRecipe recipe, RuleEvaluator.Resolution resolution, CompiledRules compiled) {
+        String patternId = recipe.patternId();
+        ManualState manual = rules.manualState(patternId);
+        int excludingRule;
+        if (manual == ManualState.FOLLOW) {
+            excludingRule = resolution.published() ? -1 : resolution.ruleIndex();
+        } else {
+            // Forced tiles hide the rule outcome; only these need the extra rule check.
+            excludingRule = RuleEvaluator.excludingRule(rules, index -> compiled.matches(index, recipe));
+        }
+        return new TileState(resolution.published(), manual, resolution.decider(),
+                resolution.ruleIndex(), rules.recipeOptions().get(patternId), excludingRule);
     }
 
     /** Server side: the complete recipe catalog of the held pattern; empty on the client. */

@@ -112,4 +112,12 @@ class RuleEvaluatorTest {
         assertTrue(RuleEvaluator.wouldPublishByRules("a", rules, i -> false));
         assertTrue(RuleEvaluator.wouldPublishByRules("a", AggregatePatternRules.EMPTY, i -> true));
     }
+
+    @Test
+    void excludingRuleNamesTheFirstMatchingExcludeRule() {
+        var rules = rulesWith(setOpt(0, true), exclude("a"), exclude("b"));
+        assertEquals(1, RuleEvaluator.excludingRule(rules, i -> true));
+        assertEquals(2, RuleEvaluator.excludingRule(rules, i -> i != 1));
+        assertEquals(-1, RuleEvaluator.excludingRule(rules, i -> i == 0));
+    }
 }

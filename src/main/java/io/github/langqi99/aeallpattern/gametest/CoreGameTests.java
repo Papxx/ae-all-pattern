@@ -45,6 +45,7 @@ import io.github.langqi99.aeallpattern.aggregate.rules.RecipeRule;
 import io.github.langqi99.aeallpattern.aggregate.rules.RuleAction;
 import io.github.langqi99.aeallpattern.aggregate.rules.RuleEvaluator;
 import io.github.langqi99.aeallpattern.network.AggregateRuleEditPayload;
+import io.github.langqi99.aeallpattern.network.AggregateTileClickPayload;
 import io.github.langqi99.aeallpattern.network.AggregateSearchResultPayload;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSearch;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
@@ -2707,7 +2708,7 @@ public final class CoreGameTests {
         helper.assertTrue(menu.entries().stream().map(AggregatePatternSelectionMenu.Entry::patternId).toList()
                         .equals(List.of("scope-output-" + pageSize, "scope-both")),
                 "second output page contained the wrong recipes");
-        helper.assertTrue(menu.clickMenuButton(player, AggregatePatternSelectionMenu.RESET_MANUAL),
+        helper.assertTrue(menu.clickTile(player, AggregatePatternSelectionMenu.RESET_MANUAL),
                 "output search rejected the manual reset");
         var rules = ModDataComponents.getAggregatePatternRules(aggregate);
         helper.assertTrue(rules != null && rules.manual().keySet().equals(Set.of("scope-input-only", "scope-unrelated")),
@@ -2716,7 +2717,7 @@ public final class CoreGameTests {
         menu.applySearch(player, query, AggregateSearchMode.INPUTS, 0, UUID.randomUUID());
         assertValueEqual(helper, menu.totalRecipeCount(), 2, "input search included output-only recipes");
         helper.assertTrue(menu.selectedCount() == 1, "input search counted published recipes from the old scope");
-        helper.assertTrue(menu.clickMenuButton(player, AggregatePatternSelectionMenu.RESET_MANUAL),
+        helper.assertTrue(menu.clickTile(player, AggregatePatternSelectionMenu.RESET_MANUAL),
                 "input search rejected the manual reset");
         rules = ModDataComponents.getAggregatePatternRules(aggregate);
         helper.assertTrue(rules != null && rules.manual().keySet().equals(Set.of("scope-unrelated")),
@@ -2728,7 +2729,7 @@ public final class CoreGameTests {
 
         menu.applySearch(player, "", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
         assertValueEqual(helper, menu.totalRecipeCount(), recipes.size(), "clearing search did not restore the catalog");
-        helper.assertTrue(menu.clickMenuButton(player, AggregatePatternSelectionMenu.RESET_MANUAL)
+        helper.assertTrue(menu.clickTile(player, AggregatePatternSelectionMenu.RESET_MANUAL)
                         && !ModDataComponents.hasAggregatePatternRules(aggregate),
                 "clearing search did not reset the manual states of the whole catalog");
         helper.succeed();
@@ -3300,7 +3301,7 @@ public final class CoreGameTests {
         helper.assertFalse(reopened.getOptions().ignoreInputComponents(), "input option did not toggle off");
 
         // Clicking the remaining published pattern must force it off on the held stack.
-        helper.assertTrue(menu.clickMenuButton(player, 1), "menu rejected a pattern toggle");
+        helper.assertTrue(menu.clickTile(player, 1), "menu rejected a pattern toggle");
         var stored = ModDataComponents.getAggregatePatternRules(aggregate);
         helper.assertTrue(stored != null && stored.manualState("selection-gold") == ManualState.FORCED_OFF
                         && stored.manualState("selection-iron") == ManualState.FORCED_OFF,
@@ -3316,7 +3317,7 @@ public final class CoreGameTests {
         helper.assertTrue(decoded instanceof AggregatePatternMarkerDetails marker && marker.isPlaceholder(),
                 "fully deselected aggregate did not decode to a placeholder marker");
 
-        helper.assertTrue(menu.clickMenuButton(player, AggregatePatternSelectionMenu.RESET_MANUAL),
+        helper.assertTrue(menu.clickTile(player, AggregatePatternSelectionMenu.RESET_MANUAL),
                 "menu rejected reset-manual");
         helper.assertFalse(ModDataComponents.hasAggregatePatternRules(aggregate),
                 "reset-manual did not remove the empty rules component");
@@ -4486,11 +4487,11 @@ public final class CoreGameTests {
         menu.applySearch(player, "", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
         assertValueEqual(helper, menu.filterCounters().droppedReversible(), 1, "initial counters are wrong");
         // Tile clicks force the block recipes off; resetting the manual states restores them.
-        menu.clickMenuButton(player, 0);
-        menu.clickMenuButton(player, 2);
+        menu.clickTile(player, 0);
+        menu.clickTile(player, 2);
         assertValueEqual(helper, menu.filterCounters().droppedReversible(), 0,
                 "counters were not refreshed after forcing both block recipes off");
-        menu.clickMenuButton(player, AggregatePatternSelectionMenu.RESET_MANUAL);
+        menu.clickTile(player, AggregatePatternSelectionMenu.RESET_MANUAL);
         assertValueEqual(helper, menu.filterCounters().droppedReversible(), 1,
                 "counters were not refreshed after resetting the manual states");
         helper.succeed();
@@ -4532,7 +4533,7 @@ public final class CoreGameTests {
                 "excluded recipe did not follow its rule: " + state);
         assertValueEqual(helper, menu.selectedCount(), 1L, "excluded recipe was counted as published");
 
-        helper.assertTrue(menu.clickMenuButton(player, gold), "menu rejected the first tile click");
+        helper.assertTrue(menu.clickTile(player, gold), "menu rejected the first tile click");
         state = menu.tileState(entryIndex(menu, "tile-gold"));
         helper.assertTrue(state != null && state.published() && state.manual() == ManualState.FORCED_ON
                         && state.decider() == RuleEvaluator.Decider.MANUAL,
@@ -4544,14 +4545,88 @@ public final class CoreGameTests {
         helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate),
                 "the menu wrote the legacy selection key");
 
-        helper.assertTrue(menu.clickMenuButton(player, entryIndex(menu, "tile-gold")),
+        helper.assertTrue(menu.clickTile(player, entryIndex(menu, "tile-gold")),
                 "menu rejected the second tile click");
         state = menu.tileState(entryIndex(menu, "tile-gold"));
         helper.assertTrue(state != null && !state.published() && state.manual() == ManualState.FOLLOW,
                 "second click did not return the recipe to its rule: " + state);
         stored = ModDataComponents.getAggregatePatternRules(aggregate);
         helper.assertTrue(stored != null && stored.manual().isEmpty(), "follow state stayed stored: " + stored);
+
+        // A forced state the rules agree with flips instead of returning to FOLLOW, so every click
+        // flips publication; the client's optimistic prediction matches the server each time.
+        clickTileAndCheck(helper, player, menu, "tile-gold", true, ManualState.FORCED_ON);
+        menu.editRule(player, new AggregateRuleEditPayload(AggregateRuleEditPayload.Op.DELETE, 0, null));
+        clickTileAndCheck(helper, player, menu, "tile-gold", false, ManualState.FORCED_OFF);
+        clickTileAndCheck(helper, player, menu, "tile-gold", true, ManualState.FOLLOW);
+        clickTileAndCheck(helper, player, menu, "tile-gold", false, ManualState.FORCED_OFF);
         helper.succeed();
+    }
+
+    private static void clickTileAndCheck(GameTestHelper helper, net.minecraft.server.level.ServerPlayer player,
+            AggregatePatternSelectionMenu menu, String patternId, boolean published, ManualState manual) {
+        var before = menu.tileState(entryIndex(menu, patternId));
+        helper.assertTrue(menu.clickTile(player, entryIndex(menu, patternId)), "menu rejected a tile click");
+        var after = menu.tileState(entryIndex(menu, patternId));
+        helper.assertTrue(after != null && after.published() == published && after.manual() == manual,
+                "tile click produced " + after + " instead of " + manual + "/" + published + " from " + before);
+        var predicted = before.clicked();
+        helper.assertTrue(predicted.published() == after.published() && predicted.manual() == after.manual()
+                        && predicted.decider() == after.decider(),
+                "client prediction " + predicted + " differs from the server state " + after);
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void tileClickPayloadReachesLargeIndices(GameTestHelper helper) {
+        List<AggregateRecipe> recipes = new ArrayList<>();
+        for (int index = 0; index < 320; index++) {
+            recipes.add(libraryRefreshRecipe("wide-" + index, Items.IRON_INGOT));
+        }
+        net.minecraft.server.MinecraftServer server = helper.getLevel().getServer();
+        AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(server,
+                new ResourceLocation("aeallpattern", "rules_wide_click_machine"),
+                "block.aeallpattern.rules_wide_click_machine", recipes);
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+        var player = filterMenuPlayer(helper, aggregate);
+        var menu = filterSelectionMenu(player, aggregate, helper);
+        player.containerMenu = menu;
+        menu.applySearch(player, "", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
+        helper.assertTrue(menu.entries().size() >= 301, "the first page does not show 301 tiles");
+
+        helper.assertFalse(menu.clickMenuButton(player, 200), "menu button ids still click tiles");
+        helper.assertFalse(ModDataComponents.hasAggregatePatternRules(aggregate), "a menu button id changed a tile");
+
+        String first = menu.entries().get(200).patternId();
+        String second = menu.entries().get(300).patternId();
+        helper.assertTrue(sendTileClick(player, 200), "tile 200 was not clicked");
+        var stored = ModDataComponents.getAggregatePatternRules(aggregate);
+        helper.assertTrue(stored != null && stored.manual().equals(Map.of(first, false)),
+                "tile 200 click changed the wrong recipes: " + stored);
+        helper.assertTrue(sendTileClick(player, 300), "tile 300 was not clicked");
+        stored = ModDataComponents.getAggregatePatternRules(aggregate);
+        helper.assertTrue(stored != null && stored.manual().equals(Map.of(first, false, second, false)),
+                "tile 300 click changed the wrong recipes: " + stored);
+        helper.assertFalse(sendTileClick(player, recipes.size()), "an out-of-range tile was clicked");
+        helper.assertTrue(sendTileClick(player, AggregatePatternSelectionMenu.RESET_MANUAL)
+                        && !ModDataComponents.hasAggregatePatternRules(aggregate),
+                "reset-manual payload did not clear the manual states");
+
+        player.containerMenu = player.inventoryMenu;
+        helper.assertFalse(sendTileClick(player, 0), "a tile click reached a closed menu");
+        helper.succeed();
+    }
+
+    /** Sends a tile click through the payload codec and its server handler. */
+    private static boolean sendTileClick(net.minecraft.server.level.ServerPlayer player, int index) {
+        var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        try {
+            AggregateTileClickPayload.STREAM_CODEC.encode(buffer, new AggregateTileClickPayload(index));
+            AggregateTileClickPayload decoded = AggregateTileClickPayload.STREAM_CODEC.decode(buffer);
+            return decoded != null && AggregateTileClickPayload.handle(decoded, player);
+        } finally {
+            buffer.release();
+        }
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
@@ -4563,14 +4638,14 @@ public final class CoreGameTests {
         var player = filterMenuPlayer(helper, aggregate);
         var menu = filterSelectionMenu(player, aggregate, helper);
         menu.applySearch(player, "", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
-        menu.clickMenuButton(player, entryIndex(menu, "reset-iron"));
-        menu.clickMenuButton(player, entryIndex(menu, "reset-gold"));
+        menu.clickTile(player, entryIndex(menu, "reset-iron"));
+        menu.clickTile(player, entryIndex(menu, "reset-gold"));
         var stored = ModDataComponents.getAggregatePatternRules(aggregate);
         helper.assertTrue(stored != null && stored.manual().equals(Map.of("reset-iron", false, "reset-gold", false)),
                 "published recipes were not forced off by a click: " + stored);
 
         menu.applySearch(player, "=minecraft:iron_ingot", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
-        helper.assertTrue(menu.clickMenuButton(player, AggregatePatternSelectionMenu.RESET_MANUAL),
+        helper.assertTrue(menu.clickTile(player, AggregatePatternSelectionMenu.RESET_MANUAL),
                 "menu rejected reset-manual");
         stored = ModDataComponents.getAggregatePatternRules(aggregate);
         helper.assertTrue(stored != null && stored.manual().equals(Map.of("reset-gold", false)),

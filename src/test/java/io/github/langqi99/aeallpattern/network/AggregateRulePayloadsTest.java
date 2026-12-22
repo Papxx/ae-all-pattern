@@ -125,4 +125,15 @@ class AggregateRulePayloadsTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new AggregateRulesSyncPayload(List.of(RULE), List.of()));
     }
+
+    @Test
+    void tileClickRoundTripsLargeIndicesAndRejectsInvalidOnes() {
+        for (int index : new int[] {-1, 0, 200, 300, 100_000}) {
+            var click = new AggregateTileClickPayload(index);
+            assertEquals(click, roundTrip(AggregateTileClickPayload.STREAM_CODEC, click));
+        }
+        assertThrows(IllegalArgumentException.class, () -> new AggregateTileClickPayload(-2));
+        assertNull(decodeRaw(AggregateTileClickPayload.STREAM_CODEC, buffer -> buffer.writeVarInt(-7)));
+        assertNull(decodeRaw(AggregateTileClickPayload.STREAM_CODEC, buffer -> { }));
+    }
 }

@@ -68,12 +68,17 @@ public final class RuleEvaluator {
 
     /** Whether the rules alone publish the recipe, ignoring its manual state. */
     public static boolean wouldPublishByRules(String patternId, AggregatePatternRules rules, IntPredicate ruleMatches) {
+        return excludingRule(rules, ruleMatches) < 0;
+    }
+
+    /** Index of the first matching exclude rule, ignoring manual states; -1 when the rules publish. */
+    public static int excludingRule(AggregatePatternRules rules, IntPredicate ruleMatches) {
         List<RecipeRule> list = rules.rules();
         for (int index = 0; index < list.size(); index++) {
             if (list.get(index).action() == RuleAction.EXCLUDE && ruleMatches.test(index)) {
-                return false;
+                return index;
             }
         }
-        return true;
+        return -1;
     }
 }

@@ -16,6 +16,7 @@ import io.github.langqi99.aeallpattern.aggregate.rules.RecipeRule;
 import io.github.langqi99.aeallpattern.aggregate.rules.RuleAction;
 import io.github.langqi99.aeallpattern.aggregate.rules.RuleEvaluator;
 import io.github.langqi99.aeallpattern.network.AggregateSearchPayload;
+import io.github.langqi99.aeallpattern.network.AggregateTileClickPayload;
 import io.github.langqi99.aeallpattern.network.AggregateSearchResultPayload;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import java.util.ArrayList;
@@ -448,7 +449,8 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
 
     /** Opens the rule editor prefilled with the current search text and scope. */
     private void openSearchAsRule() {
-        if (searchBox == null || searchBox.getValue().isBlank()) {
+        if (searchBox == null || searchBox.getValue().isBlank()
+                || menu.rules().size() >= AggregatePatternRules.MAX_RULES) {
             return;
         }
         RuleEditorScreen.openForRule(
@@ -464,7 +466,8 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
 
     private void updateRuleButtons() {
         if (searchToRuleButton != null) {
-            searchToRuleButton.active = searchBox != null && !searchBox.getValue().isBlank();
+            searchToRuleButton.active = searchBox != null && !searchBox.getValue().isBlank()
+                    && menu.rules().size() < AggregatePatternRules.MAX_RULES;
         }
         if (newRuleButton != null) {
             newRuleButton.active = menu.rules().size() < AggregatePatternRules.MAX_RULES;
@@ -475,18 +478,21 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         if (searchDirty || searchPending || minecraft == null || minecraft.player == null || minecraft.gameMode == null) {
             return;
         }
-        int id = AggregatePatternSelectionMenu.RESET_MANUAL;
-        menu.clickMenuButton(minecraft.player, id);
-        minecraft.gameMode.handleInventoryButtonClick(menu.containerId, id);
-        clampScroll();
+        clickTile(AggregatePatternSelectionMenu.RESET_MANUAL);
     }
 
     private void onSlotClick(int entryIndex) {
         if (searchDirty || searchPending || minecraft == null || minecraft.player == null || minecraft.gameMode == null) {
             return;
         }
-        menu.clickMenuButton(minecraft.player, entryIndex);
-        minecraft.gameMode.handleInventoryButtonClick(menu.containerId, entryIndex);
+        clickTile(entryIndex);
+    }
+
+    /** Optimistic local update plus a tile-click payload; menu button ids cannot reach every tile. */
+    private void clickTile(int index) {
+        if (menu.clickTile(minecraft.player, index)) {
+            BindingNetwork.sendToServer(new AggregateTileClickPayload(index));
+        }
         clampScroll();
     }
 

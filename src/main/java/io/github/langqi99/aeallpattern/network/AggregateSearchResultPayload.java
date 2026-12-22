@@ -103,6 +103,7 @@ public record AggregateSearchResultPayload(
         buffer.writeVarInt(state.ruleIndex() + 1);
         buffer.writeVarInt(state.recipeOptions().setMask());
         buffer.writeVarInt(state.recipeOptions().valueMask());
+        buffer.writeVarInt(state.excludingRule() + 1);
     }
 
     private static TileState readTileState(FriendlyByteBuf buffer) {
@@ -117,7 +118,11 @@ public record AggregateSearchResultPayload(
             throw new IllegalArgumentException("invalid tile rule index: " + ruleIndex);
         }
         OptionOverrides options = new OptionOverrides(buffer.readVarInt(), buffer.readVarInt());
-        return TileState.of((bits & 1) != 0, manualStates[manual], ruleIndex, options);
+        int excludingRule = buffer.readVarInt() - 1;
+        if (excludingRule < -1 || excludingRule >= AggregatePatternRules.MAX_RULES) {
+            throw new IllegalArgumentException("invalid tile excluding rule: " + excludingRule);
+        }
+        return TileState.of((bits & 1) != 0, manualStates[manual], ruleIndex, options, excludingRule);
     }
 
     private static ExclusionReason readReason(FriendlyByteBuf buffer) {

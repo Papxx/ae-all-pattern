@@ -66,6 +66,13 @@ public final class BindingNetwork {
                         menu.setRecipeOptions(player, payload.patternId(), payload.overrides());
                     }
                 });
+        register(AggregateTileClickPayload.class, AggregateTileClickPayload.STREAM_CODEC,
+                NetworkDirection.PLAY_TO_SERVER, (payload, context) -> {
+                    ServerPlayer player = context.getSender();
+                    if (player != null) {
+                        AggregateTileClickPayload.handle(payload, player);
+                    }
+                });
         register(AggregateRulePreviewPayload.class, AggregateRulePreviewPayload.STREAM_CODEC,
                 NetworkDirection.PLAY_TO_SERVER, (payload, context) -> {
                     ServerPlayer player = context.getSender();
@@ -99,6 +106,8 @@ public final class BindingNetwork {
                                 handler.accept(payload, context);
                             } catch (IllegalArgumentException error) {
                                 // Invalid request data from a client is ignored, never fatal.
+                                AeAllPattern.LOGGER.debug("Ignored invalid {}: {}",
+                                        type.getSimpleName(), error.getMessage());
                             }
                         });
                     }
