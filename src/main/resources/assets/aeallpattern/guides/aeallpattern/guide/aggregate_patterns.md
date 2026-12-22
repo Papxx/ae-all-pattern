@@ -19,7 +19,7 @@ Crafting-table patterns use a Molecular Assembler. Processing patterns still nee
 
 ## Managing a catalog
 
-Hold an Aggregate Pattern and right-click to open its management panel. Use the tabs to select recipes and edit encoding settings. Inputs are ingredients consumed or required by the recipe; outputs are the products returned. Searching filters the catalog, not the machine's physical inventory. Search defaults to **Outputs**; choose **Inputs** to find recipes that use an ingredient, or **All** to match either side. Clicking a recipe tile pins it by hand (on or off, depending on what the rules currently yield); a second click removes the pin and the tile follows the rules again. The **Reset manual** button removes all pins, and with an active search only those of the matches.
+Hold an Aggregate Pattern and right-click to open its management panel. Use the tabs to select recipes and edit encoding settings. Inputs are ingredients consumed or required by the recipe; outputs are the products returned. Searching filters the catalog, not the machine's physical inventory. Search defaults to **Outputs**; choose **Inputs** to find recipes that use an ingredient, or **All** to match either side. Every click on a recipe tile switches the recipe on or off. If the new state differs from what the rules yield, the tile is pinned by hand; if a pin was working against the rules, the click removes it and the tile follows the rules again. The **Reset manual** button removes all pins, and with an active search only those of the matches.
 
 Large catalogs are stored in the server library and transferred in bounded pages. Keep the world/server data when moving a save, not just the pattern item. Back up the world before updating the mod. Recipe selections belong to each physical pattern.
 
@@ -49,7 +49,7 @@ Priority: manual pin > exclude rule > published. Per switch, the value used is: 
 
 Rules run on every expansion, so they also cover recipes that appear after a reload or pack update. The recipe set rules (reversible/duplicates/hidden) run afterwards and stay the same for the whole pattern.
 
-Tile markings: red corner = excluded by a rule, dot at the top-left = manually pinned, dot at the bottom-left = own options; the tooltip names the deciding rule. Old patterns: the previous selection is carried over into pins on first load and behaves the same.
+Tile markings: red corner = excluded by a rule, dot at the top-left = manually pinned, dot at the bottom-left = own options; the tooltip names the deciding rule. Old patterns: the previous selection is carried over into pins on first load, and clicks on tiles toggle recipes as before. New recipes that appear later follow the rules; previously they stayed off in patterns where you had deselected everything and then enabled single recipes. **Reset manual** also removes the carried-over pins, so the rules take full effect.
 
 [Back to overview](index.md)
 

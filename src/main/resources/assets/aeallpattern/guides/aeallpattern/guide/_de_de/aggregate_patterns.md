@@ -19,7 +19,7 @@ Fertigungsschablonen verwenden einen Molekularassembler. Verarbeitungsschablonen
 
 ## Einen Katalog verwalten
 
-Halte ein Aggregat-Muster und rechtsklicke, um sein Verwaltungspanel zu öffnen. Verwende die Tabs, um Rezepte auszuwählen und Kodierungs-Einstellungen zu bearbeiten. Eingaben sind Zutaten, die vom Rezept verbraucht oder benötigt werden; Ausgaben sind die zurückgegebenen Produkte. Die Suche filtert den Katalog, nicht das physische Inventar der Maschine. Die Suche steht standardmäßig auf **Ausgaben**; wähle **Eingaben**, um Rezepte zu finden, die eine Zutat verwenden, oder **Alle**, um beide Seiten abzugleichen. Ein Klick auf eine Rezept-Kachel pinnt sie von Hand (an oder aus, je nachdem was die Regeln gerade ergeben); ein zweiter Klick hebt den Pin auf und die Kachel folgt wieder den Regeln. Der Knopf **Manuell zurücksetzen** hebt alle Pins auf, bei aktiver Suche nur die der Treffer.
+Halte ein Aggregat-Muster und rechtsklicke, um sein Verwaltungspanel zu öffnen. Verwende die Tabs, um Rezepte auszuwählen und Kodierungs-Einstellungen zu bearbeiten. Eingaben sind Zutaten, die vom Rezept verbraucht oder benötigt werden; Ausgaben sind die zurückgegebenen Produkte. Die Suche filtert den Katalog, nicht das physische Inventar der Maschine. Die Suche steht standardmäßig auf **Ausgaben**; wähle **Eingaben**, um Rezepte zu finden, die eine Zutat verwenden, oder **Alle**, um beide Seiten abzugleichen. Jeder Klick auf eine Rezept-Kachel schaltet das Rezept an oder aus. Weicht der neue Zustand vom Ergebnis der Regeln ab, wird die Kachel von Hand gepinnt; wirkte ein Pin den Regeln entgegen, hebt der Klick ihn auf und die Kachel folgt wieder den Regeln. Der Knopf **Manuell zurücksetzen** hebt alle Pins auf, bei aktiver Suche nur die der Treffer.
 
 Große Kataloge werden in der Server-Bibliothek gespeichert und in begrenzten Seiten übertragen. Behalte die Welt-/Serverdaten, wenn du einen Spielstand verschiebst, nicht nur den Muster-Gegenstand. Sichere die Welt, bevor du den Mod aktualisierst. Rezept-Auswahlen gehören zu jedem physischen Muster.
 
@@ -49,7 +49,7 @@ Vorrang: Pin von Hand > Ausschließen-Regel > veröffentlicht. Pro Schalter gilt
 
 Regeln gelten bei jedem Expandieren, also auch für Rezepte, die nach einem Reload oder Pack-Update dazukommen. Die Rezeptmengen-Regeln (umkehrbar/doppelt/versteckt) laufen danach und bleiben für das ganze Muster gleich.
 
-Kachel-Markierungen: rote Ecke = durch Regel ausgeschlossen, Punkt oben links = von Hand gepinnt, Punkt unten links = eigene Optionen; der Tooltip nennt die entscheidende Regel. Alte Muster: die bisherige Auswahl wird beim ersten Laden in Pins übernommen und verhält sich gleich.
+Kachel-Markierungen: rote Ecke = durch Regel ausgeschlossen, Punkt oben links = von Hand gepinnt, Punkt unten links = eigene Optionen; der Tooltip nennt die entscheidende Regel. Alte Muster: die bisherige Auswahl wird beim ersten Laden in Pins übernommen, und Klicks auf Kacheln schalten Rezepte wie bisher um. Neue Rezepte, die später dazukommen, folgen den Regeln; früher blieben sie in Mustern aus, bei denen du alles abgewählt und dann einzelne Rezepte aktiviert hattest. **Manuell zurücksetzen** entfernt auch die übernommenen Pins, sodass die Regeln voll greifen.
 
 [Zurück zur Übersicht](index.md)
 
