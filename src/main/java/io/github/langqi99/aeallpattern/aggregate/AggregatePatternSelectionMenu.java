@@ -677,7 +677,8 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         if (ref == null) {
             return List.of();
         }
-        return AggregatePatternLibrary.get(server).preferredRecipes(server, ref.libraryId()).orElseGet(List::of);
+        return AggregatePatternLibrary.get(server)
+                .preferredRecipes(server, ref.libraryId(), rules.ingredients()).orElseGet(List::of);
     }
 
     private Map<String, AggregateRecipe> catalogById() {

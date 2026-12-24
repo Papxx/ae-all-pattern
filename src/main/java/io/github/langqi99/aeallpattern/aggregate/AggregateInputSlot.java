@@ -19,12 +19,17 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 
-/** One logical recipe input whose alternatives are OR choices, never separate recipes. */
+/**
+ * One logical recipe input whose alternatives are OR choices, never separate recipes.
+ *
+ * @param chosen the player picked the primary; only set on the way to a pattern, never stored or sent
+ */
 @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
 public record AggregateInputSlot(
         List<GenericStack> alternatives,
         Optional<ResourceLocation> itemTag,
-        boolean viewerCatalyst) {
+        boolean viewerCatalyst,
+        boolean chosen) {
     public static final int MAX_ALTERNATIVES = Integer.MAX_VALUE;
 
     public static int configuredAlternativeLimit() {
@@ -49,13 +54,25 @@ public record AggregateInputSlot(
         }
     }
 
+    public AggregateInputSlot(
+            List<GenericStack> alternatives, Optional<ResourceLocation> itemTag, boolean viewerCatalyst) {
+        this(alternatives, itemTag, viewerCatalyst, false);
+    }
+
     /** Old callers and saved catalogs have no positive viewer evidence. */
     public AggregateInputSlot(List<GenericStack> alternatives, Optional<ResourceLocation> itemTag) {
         this(alternatives, itemTag, false);
     }
 
     public AggregateInputSlot withViewerCatalyst(boolean value) {
-        return new AggregateInputSlot(alternatives, itemTag, value);
+        return new AggregateInputSlot(alternatives, itemTag, value, chosen);
+    }
+
+    /** A chosen slot accepts only the chosen item; used where substitution is off. */
+    public AggregateInputSlot onlyChosen() {
+        return chosen
+                ? new AggregateInputSlot(List.of(primary()), Optional.empty(), viewerCatalyst, true)
+                : this;
     }
 
     public static AggregateInputSlot exact(GenericStack stack) {

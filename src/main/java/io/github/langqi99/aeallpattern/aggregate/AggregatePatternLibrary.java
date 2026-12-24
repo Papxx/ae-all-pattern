@@ -2,12 +2,14 @@ package io.github.langqi99.aeallpattern.aggregate;
 
 import appeng.api.stacks.GenericStack;
 import io.github.langqi99.aeallpattern.AeAllPattern;
+import io.github.langqi99.aeallpattern.aggregate.rules.IngredientChoices;
 import io.github.langqi99.aeallpattern.recipe.RecipeIndexService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -35,14 +37,29 @@ import org.jetbrains.annotations.NotNull;
  */
 public final class AggregatePatternLibrary extends SavedData {
     public static final int PAGE_SIZE = 128;
+    private static final int CHOICE_RESULTS_PER_VIEW = 32;
     private static final String INDEX_NAME = AeAllPattern.MOD_ID + "_aggregate_index";
 
     private final Map<UUID, Entry> entries = new LinkedHashMap<>();
     /** Not saved: {@link #preferredRecipes} rebuilds an entry whenever one of its keys changes. */
     private final Map<UUID, PreferredView> preferredViews = new ConcurrentHashMap<>();
 
+    /** @param chosen recipes per set of choices, so that they are only applied once */
     private record PreferredView(
-            IngredientPreference preference, long generation, String contentHash, List<AggregateRecipe> recipes) {
+            IngredientPreference preference,
+            long generation,
+            String contentHash,
+            List<AggregateRecipe> recipes,
+            Map<IngredientChoices, List<AggregateRecipe>> chosen) {
+    }
+
+    private static Map<IngredientChoices, List<AggregateRecipe>> leastRecentlyUsedCache() {
+        return Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75F, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<IngredientChoices, List<AggregateRecipe>> eldest) {
+                return size() > CHOICE_RESULTS_PER_VIEW;
+            }
+        });
     }
 
     public static AggregatePatternLibrary get(MinecraftServer server) {
@@ -138,23 +155,37 @@ public final class AggregatePatternLibrary extends SavedData {
      * {@link #recipes}.
      */
     public Optional<List<AggregateRecipe>> preferredRecipes(MinecraftServer server, UUID libraryId) {
+        return preferredView(server, libraryId).map(PreferredView::recipes);
+    }
+
+    /** {@link #preferredRecipes} with the items the player of one pattern picked in front. */
+    public Optional<List<AggregateRecipe>> preferredRecipes(
+            MinecraftServer server, UUID libraryId, IngredientChoices choices) {
+        return preferredView(server, libraryId).map(view -> choices.isEmpty()
+                ? view.recipes()
+                : view.chosen().computeIfAbsent(choices, picked -> PreferredRecipes.withChoices(
+                        view.recipes(), picked, tag -> tagMembers(server, tag))));
+    }
+
+    private Optional<PreferredView> preferredView(MinecraftServer server, UUID libraryId) {
         IngredientPreference preference = IngredientPreference.current();
         Entry entry = entries.get(libraryId);
         if (entry == null) {
-            return recipes(server, libraryId);
+            return Optional.empty();
         }
         long generation = RecipeIndexService.generation();
         PreferredView view = preferredViews.get(libraryId);
         if (view != null && view.generation() == generation && view.preference().equals(preference)
                 && view.contentHash().equals(entry.contentHash())) {
-            return Optional.of(view.recipes());
+            return Optional.of(view);
         }
         return recipes(server, libraryId).map(stored -> {
             List<AggregateRecipe> preferred =
                     PreferredRecipes.view(stored, preference, tag -> tagMembers(server, tag));
-            preferredViews.put(libraryId,
-                    new PreferredView(preference, generation, entry.contentHash(), preferred));
-            return preferred;
+            PreferredView built = new PreferredView(
+                    preference, generation, entry.contentHash(), preferred, leastRecentlyUsedCache());
+            preferredViews.put(libraryId, built);
+            return built;
         });
     }
 

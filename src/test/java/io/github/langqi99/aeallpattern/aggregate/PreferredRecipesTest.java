@@ -4,17 +4,23 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
+import com.electronwill.nightconfig.core.CommentedConfig;
 import io.github.langqi99.aeallpattern.TestMinecraftBootstrap;
+import io.github.langqi99.aeallpattern.aggregate.rules.IngredientChoices;
+import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.material.Fluids;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -29,6 +35,8 @@ class PreferredRecipesTest {
     @BeforeAll
     static void bootstrap() {
         TestMinecraftBootstrap.initialize();
+        // Choices respect the tag expansion limit, and Forge refuses to read a config that is not loaded.
+        AeAllPatternCommonConfig.SPEC.acceptConfig(CommentedConfig.inMemory());
     }
 
     private static GenericStack stack(Item item, long amount) {
@@ -246,6 +254,129 @@ class PreferredRecipesTest {
                 seen(stored, IngredientPreference.of(List.of("minecraft:diamond"))).inputs());
     }
 
+    private static AEItemKey key(Item item) {
+        return AEItemKey.of(item);
+    }
+
+    private static List<AggregateRecipe> withChoices(
+            List<AggregateRecipe> view, IngredientChoices choices, Item... members) {
+        return PreferredRecipes.withChoices(view, choices, tag -> List.of(members));
+    }
+
+    private static List<AEItemKey> choosable(AggregateRecipe recipe, Item... members) {
+        return PreferredRecipes.choosable(recipe, 0, tag -> List.of(members));
+    }
+
+    @Test
+    void theRecipeChoiceBeatsThePatternChoice() {
+        AggregateInputSlot planks = list(Items.OAK_PLANKS, Items.BIRCH_PLANKS, Items.SPRUCE_PLANKS);
+        AggregateRecipe glass = recipe("glass", AggregateInputSlot.exact(stack(Items.GLASS, 1)));
+        List<AggregateRecipe> chosen = withChoices(
+                List.of(recipe("a", planks), recipe("b", planks), glass),
+                new IngredientChoices(List.of(key(Items.SPRUCE_PLANKS)),
+                        Map.of("a", List.of(key(Items.BIRCH_PLANKS)))));
+
+        AggregateInputSlot a = chosen.get(0).inputSlots().get(0);
+        assertEquals(List.of(stack(Items.BIRCH_PLANKS, 1), stack(Items.OAK_PLANKS, 1),
+                stack(Items.SPRUCE_PLANKS, 1)), a.alternatives());
+        assertTrue(a.chosen());
+        assertEquals(List.of(stack(Items.BIRCH_PLANKS, 1)), chosen.get(0).inputs());
+        AggregateInputSlot b = chosen.get(1).inputSlots().get(0);
+        assertEquals(stack(Items.SPRUCE_PLANKS, 1), b.primary());
+        assertTrue(b.chosen());
+        assertSame(glass, chosen.get(2));
+    }
+
+    @Test
+    void anItemThatAlreadyLeadsIsStillMarkedAsChosen() {
+        AggregateRecipe stored = recipe("a", list(Items.OAK_PLANKS, Items.BIRCH_PLANKS));
+        AggregateRecipe chosen = withChoices(List.of(stored),
+                new IngredientChoices(List.of(key(Items.OAK_PLANKS)), Map.of())).get(0);
+        assertEquals(stored.inputs(), chosen.inputs());
+        assertTrue(chosen.inputSlots().get(0).chosen());
+    }
+
+    @Test
+    void aTagSlotTakesTheChosenMember() {
+        AggregateInputSlot slot = new AggregateInputSlot(
+                List.of(stack(Items.OAK_PLANKS, 3)), Optional.of(PLANKS_TAG), true);
+        AggregateInputSlot chosen = withChoices(List.of(recipe("tag", slot)),
+                new IngredientChoices(List.of(key(Items.BIRCH_PLANKS)), Map.of()),
+                Items.OAK_PLANKS, Items.BIRCH_PLANKS).get(0).inputSlots().get(0);
+        assertEquals(List.of(stack(Items.BIRCH_PLANKS, 3)), chosen.alternatives());
+        assertEquals(Optional.of(PLANKS_TAG), chosen.itemTag());
+        assertTrue(chosen.viewerCatalyst());
+        assertTrue(chosen.chosen());
+    }
+
+    @Test
+    void productsAndUnknownItemsAreNeverChosen() {
+        AggregateRecipe stored = recipe(AggregatePatternKind.CRAFTING,
+                list(Items.OAK_PLANKS, Items.ACACIA_PLANKS, Items.BIRCH_PLANKS),
+                new ItemStack(Items.ACACIA_PLANKS));
+        for (Item item : List.of(Items.ACACIA_PLANKS, Items.STONE)) {
+            assertSame(stored, withChoices(List.of(stored),
+                    new IngredientChoices(List.of(key(item)), Map.of("kind", List.of(key(item))))).get(0));
+        }
+    }
+
+    @Test
+    void recordedAndCopiedIngredientsHaveNoChoice() {
+        ItemStack trimmed = new ItemStack(Items.CHAINMAIL_BOOTS);
+        trimmed.getOrCreateTag().putString("Trim", "amethyst");
+        AggregateRecipe trim = recipe(
+                AggregatePatternKind.SMITHING, list(Items.AMETHYST_SHARD, Items.DIAMOND), trimmed);
+        assertEquals(List.of(), choosable(trim));
+        AggregateRecipe returned = recipe(AggregatePatternKind.PROCESSING,
+                list(Items.DIAMOND_PICKAXE, Items.IRON_PICKAXE), new ItemStack(Items.DIAMOND_PICKAXE));
+        assertEquals(List.of(), choosable(returned));
+        IngredientChoices choices = new IngredientChoices(
+                List.of(key(Items.DIAMOND), key(Items.IRON_PICKAXE)), Map.of());
+        assertSame(trim, withChoices(List.of(trim), choices).get(0));
+        assertSame(returned, withChoices(List.of(returned), choices).get(0));
+    }
+
+    @Test
+    void choosableItemsKeepTheOrderAndSkipProducts() {
+        AggregateRecipe byList = recipe(AggregatePatternKind.CRAFTING,
+                list(Items.OAK_PLANKS, Items.ACACIA_PLANKS, Items.OAK_PLANKS, Items.BIRCH_PLANKS),
+                new ItemStack(Items.ACACIA_PLANKS));
+        assertEquals(List.of(key(Items.OAK_PLANKS), key(Items.BIRCH_PLANKS)), choosable(byList));
+        AggregateRecipe byTag = recipe("tag", new AggregateInputSlot(
+                List.of(stack(Items.BIRCH_PLANKS, 1)), Optional.of(PLANKS_TAG)));
+        // The leading item first, then the order AE2 tries the other members in.
+        assertEquals(List.of(key(Items.BIRCH_PLANKS), key(Items.OAK_PLANKS), key(Items.ACACIA_PLANKS)),
+                choosable(byTag, Items.OAK_PLANKS, Items.BIRCH_PLANKS, Items.ACACIA_PLANKS));
+    }
+
+    @Test
+    void aSingleCandidateIsNoChoice() {
+        assertEquals(List.of(), choosable(recipe("one", AggregateInputSlot.exact(stack(Items.GLASS, 1)))));
+        assertEquals(List.of(), choosable(recipe("tag", new AggregateInputSlot(
+                List.of(stack(Items.GLASS, 1)), Optional.of(GLASS_TAG))), Items.GLASS));
+        assertEquals(List.of(), choosable(recipe(AggregatePatternKind.CRAFTING,
+                list(Items.OAK_PLANKS, Items.BIRCH_PLANKS), new ItemStack(Items.BIRCH_PLANKS))));
+    }
+
+    @Test
+    void fluidsAreNoChoice() {
+        AggregateRecipe fluids = recipe("fluids", new AggregateInputSlot(
+                List.of(new GenericStack(AEFluidKey.of(Fluids.WATER), 1000),
+                        new GenericStack(AEFluidKey.of(Fluids.LAVA), 1000)), Optional.empty()));
+        assertEquals(List.of(), choosable(fluids));
+    }
+
+    @Test
+    void aFreshToolMatchesTheSameToolFromATag() {
+        AEItemKey fresh = AEItemKey.of(new ItemStack(Items.IRON_PICKAXE));
+        AggregateRecipe stored = recipe("tool", new AggregateInputSlot(
+                List.of(stack(Items.DIAMOND_PICKAXE, 1), new GenericStack(fresh, 1)), Optional.empty()));
+        AggregateRecipe chosen = withChoices(List.of(stored),
+                new IngredientChoices(List.of(AEItemKey.of(Items.IRON_PICKAXE)), Map.of())).get(0);
+        assertEquals(new GenericStack(fresh, 1), chosen.inputSlots().get(0).primary());
+        assertTrue(choosable(stored).contains(AEItemKey.of(Items.IRON_PICKAXE)));
+    }
+
     @Test
     void eachTagIsLookedUpOnce() {
         List<ResourceLocation> lookups = new ArrayList<>();
@@ -255,6 +386,19 @@ class PreferredRecipesTest {
             lookups.add(tag);
             return List.of(Items.GLASS);
         });
+        assertEquals(List.of(GLASS_TAG), lookups);
+    }
+
+    @Test
+    void choicesLookUpEachTagOnce() {
+        List<ResourceLocation> lookups = new ArrayList<>();
+        AggregateInputSlot slot = new AggregateInputSlot(
+                List.of(stack(Items.GLASS, 1)), Optional.of(GLASS_TAG));
+        PreferredRecipes.withChoices(List.of(recipe("one", slot, slot), recipe("two", slot)),
+                new IngredientChoices(List.of(key(Items.BLACK_STAINED_GLASS)), Map.of()), tag -> {
+                    lookups.add(tag);
+                    return List.of(Items.GLASS, Items.BLACK_STAINED_GLASS);
+                });
         assertEquals(List.of(GLASS_TAG), lookups);
     }
 }

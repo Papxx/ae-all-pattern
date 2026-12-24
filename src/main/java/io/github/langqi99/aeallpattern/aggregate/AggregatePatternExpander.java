@@ -16,6 +16,7 @@ import io.github.langqi99.aeallpattern.aggregate.filter.RecipeShape;
 import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
 import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRulesStore;
 import io.github.langqi99.aeallpattern.aggregate.rules.CompiledRules;
+import io.github.langqi99.aeallpattern.aggregate.rules.IngredientChoices;
 import io.github.langqi99.aeallpattern.aggregate.rules.RuleEvaluator;
 import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
 import io.github.langqi99.aeallpattern.recipe.RecipeIndexService;
@@ -104,7 +105,7 @@ public final class AggregatePatternExpander {
 
     private record CacheKey(
             UUID libraryId, long recipeGeneration, String contentHash, int recipeCount,
-            int optionsFlags, int selectionHash) {
+            int optionsFlags, int selectionHash, IngredientChoices choices) {
     }
 
     /** Published children of one aggregate plus the recipe set filter analysis that shaped them. */
@@ -217,7 +218,10 @@ public final class AggregatePatternExpander {
                 ref.libraryId(), RecipeIndexService.generation(),
                 AggregatePatternLibrary.get(server).find(ref.libraryId())
                         .map(AggregatePatternLibrary.Entry::contentHash).orElse("missing"),
-                recipes.size(), options.flags(), selectionHash);
+                recipes.size(), options.flags(), selectionHash, rules.ingredients());
+        // The choices change no ids, so the rules above were loaded against the view without them.
+        recipes = AggregatePatternLibrary.get(server)
+                .preferredRecipes(server, ref.libraryId(), rules.ingredients()).orElse(List.of());
         Map<CacheKey, Expansion> cache = expansionCache(server);
         return new ExpansionContext(ref, serverLevel, recipes, options, compiled, virtualIdSuffix, key, cache);
     }
@@ -721,6 +725,10 @@ public final class AggregatePatternExpander {
                         .filter(slot -> !removeInput(slot, options, level))
                         .toList()
                 : recipe.inputSlots();
+        if (!options.allowItemSubstitutions()) {
+            // Without substitution a picked item is the only one; automatic ones stay open.
+            slots = slots.stream().map(AggregateInputSlot::onlyChosen).toList();
+        }
 
         if (options.splitSameItems()) {
             List<AggregateInputSlot> result = new ArrayList<>();

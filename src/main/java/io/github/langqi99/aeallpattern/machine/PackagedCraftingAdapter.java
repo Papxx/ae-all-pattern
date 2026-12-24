@@ -11,6 +11,8 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternLibrary;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternOptions;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
 import io.github.langqi99.aeallpattern.aggregate.AggregateRecipe;
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
+import io.github.langqi99.aeallpattern.aggregate.rules.IngredientChoices;
 import io.github.langqi99.aeallpattern.binding.BindingRecord;
 import io.github.langqi99.aeallpattern.recipe.RecipeCatalog;
 import io.github.langqi99.aeallpattern.recipe.RecipeFingerprint;
@@ -186,8 +188,11 @@ final class PackagedCraftingAdapter implements MachineAdapter {
         }
         ResourceLocation machineId = AGGREGATE_CATALYST_ALIASES.getOrDefault(ref.catalystId(), ref.catalystId());
         Spec spec = MACHINES.get(machineId);
+        AggregatePatternRules rules = ModDataComponents.getAggregatePatternRules(aggregate);
         List<AggregateRecipe> recipes = AggregatePatternLibrary.get(level.getServer())
-                .preferredRecipes(level.getServer(), ref.libraryId()).orElse(List.of());
+                .preferredRecipes(level.getServer(), ref.libraryId(),
+                        rules == null ? IngredientChoices.EMPTY : rules.ingredients())
+                .orElse(List.of());
         AggregatePatternOptions savedOptions = ModDataComponents.getAggregatePatternOptions(aggregate);
         AggregatePatternOptions options = savedOptions == null ? AggregatePatternOptions.DEFAULT : savedOptions;
         List<Object> result = new ArrayList<>(recipes.size());

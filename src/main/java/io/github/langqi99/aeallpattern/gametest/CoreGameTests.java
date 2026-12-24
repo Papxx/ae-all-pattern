@@ -40,6 +40,7 @@ import io.github.langqi99.aeallpattern.aggregate.AggregateProviderExpansion;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelectionMenu;
 import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
 import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRulesStore;
+import io.github.langqi99.aeallpattern.aggregate.rules.IngredientChoices;
 import io.github.langqi99.aeallpattern.aggregate.rules.ManualState;
 import io.github.langqi99.aeallpattern.aggregate.rules.OptionOverrides;
 import io.github.langqi99.aeallpattern.aggregate.rules.RecipeRule;
@@ -3194,10 +3195,7 @@ public final class CoreGameTests {
         }
         // Extended Crafting has no table recipe with a choice of items, so the test brings one.
         ResourceLocation recipeId = new ResourceLocation("aeallpattern", "preference_table");
-        var tableRecipe = tableSerializer.get().fromJson(recipeId, com.google.gson.JsonParser.parseString("""
-                {"type": "extendedcrafting:shaped_table", "tier": 1, "pattern": ["PPP", "P P"],
-                 "key": {"P": {"tag": "minecraft:planks"}}, "result": {"item": "minecraft:barrel"}}
-                """).getAsJsonObject());
+        var tableRecipe = plankTableRecipe(tableSerializer.get(), recipeId);
         AggregateInputSlot planks = new AggregateInputSlot(
                 List.of(stack(Items.ACACIA_PLANKS, 5)), Optional.of(new ResourceLocation("minecraft", "planks")));
         var server = helper.getLevel().getServer();
@@ -3235,13 +3233,7 @@ public final class CoreGameTests {
         helper.setBlock(providerPos, providerBlock.get());
         helper.runAfterDelay(5, () -> {
             BlockEntity provider = Objects.requireNonNull(blockEntity(helper, providerPos));
-            var recipeManager = server.getRecipeManager();
-            var recipes = List.copyOf(recipeManager.getRecipes());
-            List<net.minecraft.world.item.crafting.Recipe<?>> extended = new ArrayList<>(recipes);
-            extended.add(tableRecipe);
-            // Both changes happen within this tick, so no other test sees the additional recipe.
-            recipeManager.replaceRecipes(extended);
-            try {
+            withRecipe(server, tableRecipe, () -> {
                 withPreference(List.of("minecraft:birch_planks"), () -> assertValueEqual(helper,
                         packageInputs(helper, provider, aggregate), Set.of(AEItemKey.of(Items.BIRCH_PLANKS)),
                         "the package uses another ingredient than the screen shows"));
@@ -3253,11 +3245,73 @@ public final class CoreGameTests {
                                 packageInputs(helper, provider, listAggregate),
                                 Set.of(AEItemKey.of(Items.BIRCH_PLANKS)),
                                 "the package does not follow the screen"));
-            } finally {
-                recipeManager.replaceRecipes(recipes);
-            }
+            });
             helper.succeed();
         });
+    }
+
+    /** Own batch: the catalog is stored under the crafter itself, like the one of the test above. */
+    @GameTest(batch = "packaging_choice", template = "empty", timeoutTicks = 100)
+    public static void mePackagingProviderUsesTheChosenIngredient(GameTestHelper helper) {
+        var providerBlock = BuiltInRegistries.BLOCK.getOptional(
+                new ResourceLocation("packagedauto", "packaging_provider"));
+        var tableSerializer = BuiltInRegistries.RECIPE_SERIALIZER.getOptional(
+                new ResourceLocation("extendedcrafting", "shaped_table"));
+        ResourceLocation crafter = new ResourceLocation("packagedexcrafting", "basic_crafter");
+        if (providerBlock.isEmpty() || tableSerializer.isEmpty() || !BuiltInRegistries.BLOCK.containsKey(crafter)) {
+            helper.succeed();
+            return;
+        }
+        ResourceLocation recipeId = new ResourceLocation("aeallpattern", "choice_table");
+        var tableRecipe = plankTableRecipe(tableSerializer.get(), recipeId);
+        AggregateInputSlot oakOrBirch = new AggregateInputSlot(
+                List.of(stack(Items.OAK_PLANKS, 5), stack(Items.BIRCH_PLANKS, 5)), Optional.empty());
+        var server = helper.getLevel().getServer();
+        AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(
+                server, crafter, "block.packagedexcrafting.basic_crafter", List.of(new AggregateRecipe(
+                        "choice-table", recipeId, AggregatePatternKind.PROCESSING, List.of(oakOrBirch.primary()),
+                        List.of(oakOrBirch), List.of(stack(Items.BARREL, 1)), 1)));
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+        ItemStack picked = aggregate.copy();
+        chooseIngredients(picked, forRecipe("choice-table", Items.BIRCH_PLANKS));
+        BlockPos providerPos = new BlockPos(1, 1, 0);
+        helper.setBlock(providerPos, providerBlock.get());
+        helper.runAfterDelay(5, () -> {
+            BlockEntity provider = Objects.requireNonNull(blockEntity(helper, providerPos));
+            withRecipe(server, tableRecipe, () -> withPreference(List.of("minecraft"), () -> {
+                assertValueEqual(helper, packageInputs(helper, provider, picked),
+                        Set.of(AEItemKey.of(Items.BIRCH_PLANKS)), "the package ignores the chosen ingredient");
+                assertValueEqual(helper, packageInputs(helper, provider, aggregate),
+                        Set.of(AEItemKey.of(Items.OAK_PLANKS)), "the choice reached the other pattern");
+            }));
+            helper.succeed();
+        });
+    }
+
+    private static net.minecraft.world.item.crafting.Recipe<?> plankTableRecipe(
+            net.minecraft.world.item.crafting.RecipeSerializer<?> serializer, ResourceLocation recipeId) {
+        return serializer.fromJson(recipeId, com.google.gson.JsonParser.parseString("""
+                {"type": "extendedcrafting:shaped_table", "tier": 1, "pattern": ["PPP", "P P"],
+                 "key": {"P": {"tag": "minecraft:planks"}}, "result": {"item": "minecraft:barrel"}}
+                """).getAsJsonObject());
+    }
+
+    /** Runs {@code body} with one more recipe; it is removed within the tick, so no other test sees it. */
+    private static void withRecipe(
+            net.minecraft.server.MinecraftServer server,
+            net.minecraft.world.item.crafting.Recipe<?> added,
+            Runnable body) {
+        var recipeManager = server.getRecipeManager();
+        var recipes = List.copyOf(recipeManager.getRecipes());
+        List<net.minecraft.world.item.crafting.Recipe<?>> extended = new ArrayList<>(recipes);
+        extended.add(added);
+        recipeManager.replaceRecipes(extended);
+        try {
+            body.run();
+        } finally {
+            recipeManager.replaceRecipes(recipes);
+        }
     }
 
     private static Set<AEKey> packageInputs(GameTestHelper helper, BlockEntity provider, ItemStack aggregate) {
@@ -4932,7 +4986,7 @@ public final class CoreGameTests {
         helper.succeed();
     }
 
-    /** An ingredient list without a tag: JEI scans keep the viewer's order, the recipe declares coal first. */
+    /** An ingredient list without a tag, stored in another order than the recipe, which declares coal first. */
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void craftingPatternUsesTheIngredientTheScreenShows(GameTestHelper helper) {
         AggregateInputSlot fuel = new AggregateInputSlot(
@@ -4977,6 +5031,257 @@ public final class CoreGameTests {
         withPreference(List.of("minecraft"), () -> assertValueEqual(helper,
                 onlyChild(helper, aggregate).getOutputs()[0].what(), result.what(),
                 "the pattern makes another armor than the screen shows"));
+        helper.succeed();
+    }
+
+    /** A chest as a scan stores it: eight of any planks. */
+    private static AggregateRecipe chestTagRecipe(String patternId) {
+        AggregateInputSlot planks = new AggregateInputSlot(
+                List.of(stack(Items.ACACIA_PLANKS, 8)), Optional.of(ItemTags.PLANKS.location()));
+        return new AggregateRecipe(
+                patternId, new ResourceLocation("minecraft", "chest"), AggregatePatternKind.CRAFTING,
+                List.of(planks.primary()), List.of(planks), List.of(stack(Items.CHEST, 1)), 1);
+    }
+
+    private static AggregateRecipe barrelTagRecipe(String patternId) {
+        List<AggregateInputSlot> slots = List.of(
+                new AggregateInputSlot(
+                        List.of(stack(Items.ACACIA_PLANKS, 6)), Optional.of(ItemTags.PLANKS.location())),
+                new AggregateInputSlot(
+                        List.of(stack(Items.ACACIA_SLAB, 2)), Optional.of(ItemTags.WOODEN_SLABS.location())));
+        return new AggregateRecipe(
+                patternId, new ResourceLocation("minecraft", "barrel"), AggregatePatternKind.CRAFTING,
+                slots.stream().map(AggregateInputSlot::primary).toList(), slots,
+                List.of(stack(Items.BARREL, 1)), 1);
+    }
+
+    private static void chooseIngredients(ItemStack aggregate, IngredientChoices choices) {
+        ModDataComponents.setAggregatePatternRules(
+                aggregate, new AggregatePatternRules(List.of(), Map.of(), Map.of(), Set.of(), choices));
+    }
+
+    private static IngredientChoices forRecipe(String patternId, net.minecraft.world.item.Item item) {
+        return new IngredientChoices(List.of(), Map.of(patternId, List.of(AEItemKey.of(item))));
+    }
+
+    private static IngredientChoices everywhere(net.minecraft.world.item.Item item) {
+        return new IngredientChoices(List.of(AEItemKey.of(item)), Map.of());
+    }
+
+    private static IPatternDetails child(GameTestHelper helper, ItemStack aggregate, String patternId) {
+        for (IPatternDetails child : AggregatePatternExpander.expand(aggregate, helper.getLevel())) {
+            if (childIds(List.of(child)).get(0).equals(patternId)) {
+                return child;
+            }
+        }
+        throw new GameTestAssertException("recipe " + patternId + " was not published");
+    }
+
+    private static AEItemKey definition(GameTestHelper helper, ItemStack aggregate, String patternId) {
+        return child(helper, aggregate, patternId).getDefinition();
+    }
+
+    private static boolean acceptsInput(
+            GameTestHelper helper, IPatternDetails pattern, long multiplier, net.minecraft.world.item.Item item) {
+        for (IPatternDetails.IInput input : pattern.getInputs()) {
+            if (input.getMultiplier() == multiplier) {
+                return input.isValid(AEItemKey.of(item), helper.getLevel());
+            }
+        }
+        throw new GameTestAssertException("pattern has no input with multiplier " + multiplier);
+    }
+
+    private static void disableItemSubstitutions(ItemStack aggregate) {
+        ModDataComponents.setAggregatePatternOptions(
+                aggregate, new AggregatePatternOptions(false, false, false, false, false, false, false));
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void chosenIngredientChangesOnlyItsRecipe(GameTestHelper helper) {
+        ItemStack aggregate = rulesMenuAggregate(helper, "choice_one_recipe_machine",
+                chestTagRecipe("choice-chest"), barrelTagRecipe("choice-barrel"));
+        withPreference(List.of("minecraft"), () -> {
+            AEItemKey chest = definition(helper, aggregate, "choice-chest");
+            AEItemKey barrel = definition(helper, aggregate, "choice-barrel");
+            chooseIngredients(aggregate, forRecipe("choice-chest", Items.BIRCH_PLANKS));
+            assertValueEqual(helper, leadingInput(helper, child(helper, aggregate, "choice-chest"), 8),
+                    AEItemKey.of(Items.BIRCH_PLANKS), "the chest does not lead with the chosen planks");
+            assertValueEqual(helper, definition(helper, aggregate, "choice-barrel"), barrel,
+                    "the choice for the chest changed the barrel");
+            helper.assertFalse(definition(helper, aggregate, "choice-chest").equals(chest),
+                    "the chest kept its definition with another ingredient");
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void patternChoiceReachesEveryRecipeThatAcceptsIt(GameTestHelper helper) {
+        ItemStack aggregate = rulesMenuAggregate(helper, "choice_everywhere_machine",
+                chestTagRecipe("choice-all-chest"), planksProcessingRecipe("choice-all-machine"));
+        withPreference(List.of("minecraft"), () -> {
+            AEItemKey chest = definition(helper, aggregate, "choice-all-chest");
+            AEItemKey machine = definition(helper, aggregate, "choice-all-machine");
+            chooseIngredients(aggregate, everywhere(Items.BIRCH_PLANKS));
+            assertValueEqual(helper, leadingInput(helper, child(helper, aggregate, "choice-all-chest"), 8),
+                    AEItemKey.of(Items.BIRCH_PLANKS), "the pattern choice missed the crafting recipe");
+            assertValueEqual(helper, leadingInput(helper, child(helper, aggregate, "choice-all-machine"), 3),
+                    AEItemKey.of(Items.BIRCH_PLANKS), "the pattern choice missed the machine recipe");
+            chooseIngredients(aggregate, new IngredientChoices(List.of(AEItemKey.of(Items.BIRCH_PLANKS)),
+                    Map.of("choice-all-chest", List.of(AEItemKey.of(Items.SPRUCE_PLANKS)))));
+            assertValueEqual(helper, leadingInput(helper, child(helper, aggregate, "choice-all-chest"), 8),
+                    AEItemKey.of(Items.SPRUCE_PLANKS), "the recipe's own choice does not win");
+            chooseIngredients(aggregate, IngredientChoices.EMPTY);
+            assertValueEqual(helper, definition(helper, aggregate, "choice-all-chest"), chest,
+                    "removing the choices did not restore the chest");
+            assertValueEqual(helper, definition(helper, aggregate, "choice-all-machine"), machine,
+                    "removing the choices did not restore the machine recipe");
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void choosingTheLeadingItemKeepsTheDefinition(GameTestHelper helper) {
+        ItemStack aggregate = rulesMenuAggregate(helper, "choice_leading_machine",
+                chestTagRecipe("choice-lead-chest"), planksProcessingRecipe("choice-lead-machine"));
+        withPreference(List.of("minecraft"), () -> {
+            assertValueEqual(helper, leadingInput(helper, child(helper, aggregate, "choice-lead-machine"), 3),
+                    AEItemKey.of(Items.OAK_PLANKS), "the test needs oak planks to lead anyway");
+            AEItemKey chest = definition(helper, aggregate, "choice-lead-chest");
+            AEItemKey machine = definition(helper, aggregate, "choice-lead-machine");
+            chooseIngredients(aggregate, everywhere(Items.OAK_PLANKS));
+            assertValueEqual(helper, definition(helper, aggregate, "choice-lead-chest"), chest,
+                    "picking the leading item replaced the chest pattern");
+            assertValueEqual(helper, definition(helper, aggregate, "choice-lead-machine"), machine,
+                    "picking the leading item replaced the machine pattern");
+
+            chooseIngredients(aggregate, IngredientChoices.EMPTY);
+            disableItemSubstitutions(aggregate);
+            AEItemKey strict = definition(helper, aggregate, "choice-lead-machine");
+            chooseIngredients(aggregate, everywhere(Items.OAK_PLANKS));
+            helper.assertFalse(definition(helper, aggregate, "choice-lead-machine").equals(strict),
+                    "without substitution the narrowed machine recipe kept its definition");
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void withoutSubstitutionOnlyTheChoiceIsUsed(GameTestHelper helper) {
+        ItemStack aggregate = rulesMenuAggregate(helper, "choice_strict_machine",
+                chestTagRecipe("choice-strict-chest"), planksProcessingRecipe("choice-strict-picked"),
+                planksProcessingRecipe("choice-strict-open"));
+        chooseIngredients(aggregate, new IngredientChoices(List.of(), Map.of(
+                "choice-strict-chest", List.of(AEItemKey.of(Items.BIRCH_PLANKS)),
+                "choice-strict-picked", List.of(AEItemKey.of(Items.BIRCH_PLANKS)))));
+        withPreference(List.of("minecraft"), () -> {
+            IPatternDetails substituting = child(helper, aggregate, "choice-strict-picked");
+            assertValueEqual(helper, leadingInput(helper, substituting, 3), AEItemKey.of(Items.BIRCH_PLANKS),
+                    "the chosen planks do not lead with substitution on");
+            helper.assertTrue(acceptsInput(helper, substituting, 3, Items.OAK_PLANKS),
+                    "with substitution on the other planks are gone");
+
+            disableItemSubstitutions(aggregate);
+            Map<String, Long> picked = Map.of("choice-strict-chest", 8L, "choice-strict-picked", 3L);
+            picked.forEach((id, multiplier) -> {
+                IPatternDetails strict = child(helper, aggregate, id);
+                helper.assertTrue(acceptsInput(helper, strict, multiplier, Items.BIRCH_PLANKS),
+                        id + " rejects the chosen planks");
+                helper.assertFalse(acceptsInput(helper, strict, multiplier, Items.OAK_PLANKS),
+                        id + " still accepts other planks");
+            });
+            IPatternDetails open = child(helper, aggregate, "choice-strict-open");
+            helper.assertTrue(acceptsInput(helper, open, 3, Items.BIRCH_PLANKS)
+                            && acceptsInput(helper, open, 3, Items.OAK_PLANKS),
+                    "a recipe without a choice was narrowed");
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void patternsOfOneCatalogChooseSeparately(GameTestHelper helper) {
+        ItemStack plain = rulesMenuAggregate(
+                helper, "choice_shared_machine", planksProcessingRecipe("choice-shared"));
+        ItemStack picked = plain.copy();
+        chooseIngredients(picked, forRecipe("choice-shared", Items.BIRCH_PLANKS));
+        withPreference(List.of("minecraft"), () -> {
+            // The choice goes first, so a result kept per catalog would show up in the other pattern.
+            assertValueEqual(helper, leadingInput(helper, onlyChild(helper, picked), 3),
+                    AEItemKey.of(Items.BIRCH_PLANKS), "the choice is not used");
+            assertValueEqual(helper, leadingInput(helper, onlyChild(helper, plain), 3),
+                    AEItemKey.of(Items.OAK_PLANKS), "the choice reached the other pattern");
+            assertValueEqual(helper, leadingInput(helper, onlyChild(helper, picked), 3),
+                    AEItemKey.of(Items.BIRCH_PLANKS), "the choice was lost");
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void aChoiceTheRecipeNoLongerAcceptsIsIgnored(GameTestHelper helper) {
+        ItemStack aggregate = rulesMenuAggregate(helper, "choice_stale_machine", chestTagRecipe("choice-stale"));
+        withPreference(List.of("minecraft"), () -> {
+            AEItemKey automatic = definition(helper, aggregate, "choice-stale");
+            chooseIngredients(aggregate, forRecipe("choice-stale", Items.STONE));
+            assertValueEqual(helper, definition(helper, aggregate, "choice-stale"), automatic,
+                    "a choice the recipe rejects changed the pattern");
+            chooseIngredients(aggregate, new IngredientChoices(List.of(AEItemKey.of(Items.BIRCH_PLANKS)),
+                    Map.of("choice-stale", List.of(AEItemKey.of(Items.STONE)))));
+            assertValueEqual(helper, leadingInput(helper, child(helper, aggregate, "choice-stale"), 8),
+                    AEItemKey.of(Items.BIRCH_PLANKS), "a stale choice hides the pattern choice");
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void choicesSurviveSavingTheItem(GameTestHelper helper) {
+        ItemStack aggregate = rulesMenuAggregate(helper, "choice_saved_machine",
+                chestTagRecipe("choice-saved-chest"), planksProcessingRecipe("choice-saved-machine-recipe"));
+        chooseIngredients(aggregate, everywhere(Items.BIRCH_PLANKS));
+        ItemStack loaded = ItemStack.of(aggregate.save(new net.minecraft.nbt.CompoundTag()));
+        withPreference(List.of("minecraft"), () -> {
+            assertValueEqual(helper,
+                    leadingInput(helper, child(helper, loaded, "choice-saved-machine-recipe"), 3),
+                    AEItemKey.of(Items.BIRCH_PLANKS), "the saved pattern lost its choice");
+            assertValueEqual(helper,
+                    AggregatePatternExpander.expand(loaded, helper.getLevel()).stream()
+                            .map(IPatternDetails::getDefinition).toList(),
+                    AggregatePatternExpander.expand(aggregate, helper.getLevel()).stream()
+                            .map(IPatternDetails::getDefinition).toList(),
+                    "the saved pattern publishes other children");
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void selectionScreenShowsTheChosenIngredient(GameTestHelper helper) {
+        ItemStack aggregate = rulesMenuAggregate(
+                helper, "choice_screen_machine", planksProcessingRecipe("choice-screen"));
+        chooseIngredients(aggregate, forRecipe("choice-screen", Items.BIRCH_PLANKS));
+        var player = filterMenuPlayer(helper, aggregate);
+        withPreference(List.of("minecraft"), () -> {
+            var menu = filterSelectionMenu(player, aggregate, helper);
+            menu.applySearch(player, "=minecraft:birch_planks", AggregateSearchMode.INPUTS, 0, UUID.randomUUID());
+            assertValueEqual(helper, menu.entries().size(), 1, "the search does not find the chosen ingredient");
+            assertValueEqual(helper, menu.entries().get(0).inputs().get(0).what(),
+                    AEItemKey.of(Items.BIRCH_PLANKS), "the tile does not show the chosen ingredient");
+        });
+        helper.succeed();
+    }
+
+    /** Position says how many ingredients come before: each takes the leading item of its own slot. */
+    @GameTest(template = "empty")
+    public static void leadingItemFollowsTheSlotOfTheIngredient(GameTestHelper helper) {
+        AggregateInputSlot birchFirst = new AggregateInputSlot(
+                List.of(stack(Items.BIRCH_PLANKS, 1), stack(Items.OAK_PLANKS, 1)), Optional.empty());
+        AggregateInputSlot oakFirst = new AggregateInputSlot(
+                List.of(stack(Items.OAK_PLANKS, 1), stack(Items.BIRCH_PLANKS, 1)), Optional.empty());
+        AggregateRecipe recipe = new AggregateRecipe(
+                "position", new ResourceLocation("aeallpattern", "position"), AggregatePatternKind.CRAFTING,
+                List.of(birchFirst.primary(), oakFirst.primary()), List.of(birchFirst, oakFirst),
+                List.of(stack(Items.CHEST, 1)), 1);
+        List<ItemStack> accepted = List.of(new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.BIRCH_PLANKS));
+        assertValueEqual(helper, AggregatePatternExpander.leadingItem(accepted, 0, recipe).getItem(),
+                Items.BIRCH_PLANKS, "the first ingredient ignores its slot");
+        assertValueEqual(helper, AggregatePatternExpander.leadingItem(accepted, 1, recipe).getItem(),
+                Items.OAK_PLANKS, "the second ingredient ignores its slot");
         helper.succeed();
     }
 
