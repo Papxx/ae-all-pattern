@@ -157,7 +157,7 @@ public record IngredientChoices(List<AEItemKey> everywhere, Map<String, List<AEI
     public IngredientChoices withRecipeChoice(String recipeId, @Nullable AEItemKey item, Predicate<AEItemKey> accepted);
     public IngredientChoices withPatternChoice(@Nullable AEItemKey item, Predicate<AEItemKey> accepted);
     public IngredientChoices reconciled(Collection<String> currentIds);
-    /** The key without NBT when that NBT is what a fresh stack carries, for example {@code Damage: 0}. */
+    /** The bare item when the key is that of a new stack, which can carry data such as {@code Damage: 0}. */
     public static AEItemKey plain(AEItemKey item);
 }
 ```
@@ -166,7 +166,8 @@ public record IngredientChoices(List<AEItemKey> everywhere, Map<String, List<AEI
 
 **Rules:**
 - Both `with...Choice` methods first remove every item of that list that `accepted` allows, then put `plain(item)` in front. They return `this` when the list does not change. A recipe without items has no entry.
-- A list keeps the first `MAX_ITEMS` items. Lists and maps are immutable copies, like the other parts of the rules.
+- A list keeps the first `MAX_ITEMS` items. Lists and maps are immutable copies that keep their order, and recipe ids pass the same check as in the other maps of the rules.
+- `plain` compares the whole key with `AEItemKey.of(new ItemStack(item))`, because some mods also give every new stack Forge capabilities.
 - Two optional fields next to the existing ones, written only when not empty: `ingredients`, a list of `AEItemKey.toTag()`, and `recipe_ingredients`, a list of `{id, items}`. Use `StrictFields.optional`.
 - `AEItemKey.fromTag` returns null for an item that does not exist. Skip such items, and drop a recipe entry that has none left.
 - Every method of `AggregatePatternRules` that builds a new instance keeps the choices. `reconciled` drops the choices of missing recipes and keeps the pattern-wide list. `isEmpty()` counts the choices. `hasRulesOrOptions()` and `CompiledRules.stableHash()` do not: they end up in the id of every recipe of the pattern.
@@ -186,7 +187,7 @@ public record IngredientChoices(List<AEItemKey> everywhere, Map<String, List<AEI
 | `theOldestItemsLeaveAtTheLimit` | empty | 257 pattern picks of different items, each accepting only itself | 256 items, the last pick first, the first pick gone |
 
 `AggregatePatternRulesTest`:
-- `ingredientChoicesRoundTrip`: choices for the pattern and for two recipes, one item with NBT, through `NbtOps` and `JsonOps`.
+- `ingredientChoicesRoundTrip`: choices for the pattern and for two recipes, one item with a text tag (a potion, because JSON does not keep number types), through `NbtOps` and `JsonOps`.
 - `oldRulesHaveNoIngredientFields`: rules without choices encode to a tag without the two fields, and a tag without them decodes to `IngredientChoices.EMPTY`.
 - `itemsOfRemovedModsAreSkipped`: `removedmod:planks` next to birch planks in both fields; only birch planks remain, a recipe with nothing else disappears, and the manual states of the same tag are still there.
 - `everyEditKeepsTheIngredients`: `withManual`, `withoutManual`, `withoutAllManual`, `withRuleAdded`, `withRuleReplaced`, `withRuleRemoved`, `withRuleMoved` and `withRecipeOptions`.
@@ -229,6 +230,7 @@ Run: `./gradlew test --offline --tests '*IngredientChoicesTest' --tests '*Aggreg
 - A catalog has up to 13,000 recipes with 550,000 candidates. Look candidates up in a hash map from item to rank and do not build lists for slots without a match. Without pattern-wide items, only recipes with an own entry are touched.
 - The library keeps the last 32 results per cached view (synchronized, least recently used leaves). They disappear with the view. Empty choices return the view itself.
 - `resolveContext` loads the rules with the ids of the automatic view and then asks for the recipes with the choices. `CacheKey` gets the choices. The suffix of the virtual id does not.
+- Picking the item that already leads gives the same definition as before, so running jobs keep their pattern. Only a machine recipe with substitution off gets a new one, because it accepts fewer items then.
 - `configuredProcessingInputs`: with `allowItemSubstitutions` off, apply `onlyChosen` after the input filters and before splitting, tag resolution and swapping.
 - `PackagedCraftingAdapter.packageRecipeInfos` reads the choices with `ModDataComponents.getAggregatePatternRules` (null means none), without writing to the item.
 
@@ -252,6 +254,7 @@ Run: `./gradlew test --offline --tests '*IngredientChoicesTest' --tests '*Aggreg
 
 - `chosenIngredientChangesOnlyItsRecipe`: chest and barrel recipes in one pattern; own choice birch planks for the chest: the chest child leads with birch, the barrel child has the same definition as before, the chest child another one.
 - `patternChoiceReachesEveryRecipeThatAcceptsIt`: pattern-wide birch planks: chest (crafting) and the planks machine recipe lead with birch; an own choice of spruce for the chest wins there; removing the choices gives the first definitions back.
+- `choosingTheLeadingItemKeepsTheDefinition`: pattern-wide oak planks, which lead anyway: chest and planks machine recipe keep the definitions they have without a choice. With substitution off the machine recipe gets another one.
 - `withoutSubstitutionOnlyTheChoiceIsUsed`: `allowItemSubstitutions` off. Chest and machine recipe with a choice accept birch planks and reject oak planks (`IInput.isValid`); a machine recipe without a choice still accepts both. With substitution on, birch is first and oak is accepted.
 - `patternsOfOneCatalogChooseSeparately`: two items with the same reference, one with a choice.
 - `aChoiceTheRecipeNoLongerAcceptsIsIgnored`: own choice stone for the chest: same definition as without a choice.
