@@ -2,6 +2,7 @@ package io.github.langqi99.aeallpattern.aggregate;
 
 import appeng.api.stacks.GenericStack;
 import io.github.langqi99.aeallpattern.AeAllPattern;
+import io.github.langqi99.aeallpattern.recipe.RecipeIndexService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -14,11 +15,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.saveddata.SavedData;
 import org.jetbrains.annotations.NotNull;
@@ -32,6 +38,12 @@ public final class AggregatePatternLibrary extends SavedData {
     private static final String INDEX_NAME = AeAllPattern.MOD_ID + "_aggregate_index";
 
     private final Map<UUID, Entry> entries = new LinkedHashMap<>();
+    /** Not saved: {@link #preferredRecipes} rebuilds an entry whenever one of its keys changes. */
+    private final Map<UUID, PreferredView> preferredViews = new ConcurrentHashMap<>();
+
+    private record PreferredView(
+            IngredientPreference preference, long generation, String contentHash, List<AggregateRecipe> recipes) {
+    }
 
     public static AggregatePatternLibrary get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(
@@ -116,6 +128,39 @@ public final class AggregatePatternLibrary extends SavedData {
             return Optional.empty();
         }
         return Optional.of(List.copyOf(recipes));
+    }
+
+    /**
+     * The stored recipes with the preferred ingredient leading every input slot. Everything that
+     * shows, searches or publishes recipes reads this view; only generation and rescans work on
+     * {@link #recipes}.
+     */
+    public Optional<List<AggregateRecipe>> preferredRecipes(MinecraftServer server, UUID libraryId) {
+        IngredientPreference preference = IngredientPreference.current();
+        Entry entry = entries.get(libraryId);
+        if (preference.isEmpty() || entry == null) {
+            return recipes(server, libraryId);
+        }
+        long generation = RecipeIndexService.generation();
+        PreferredView view = preferredViews.get(libraryId);
+        if (view != null && view.generation() == generation && view.preference().equals(preference)
+                && view.contentHash().equals(entry.contentHash())) {
+            return Optional.of(view.recipes());
+        }
+        return recipes(server, libraryId).map(stored -> {
+            List<AggregateRecipe> preferred =
+                    PreferredRecipes.view(stored, preference, tag -> tagMembers(server, tag));
+            preferredViews.put(libraryId,
+                    new PreferredView(preference, generation, entry.contentHash(), preferred));
+            return preferred;
+        });
+    }
+
+    private static List<Item> tagMembers(MinecraftServer server, ResourceLocation tag) {
+        return server.registryAccess().registryOrThrow(Registries.ITEM)
+                .getTag(TagKey.create(Registries.ITEM, tag))
+                .map(members -> members.stream().map(Holder::value).toList())
+                .orElse(List.of());
     }
 
     public Optional<Entry> find(UUID libraryId) {

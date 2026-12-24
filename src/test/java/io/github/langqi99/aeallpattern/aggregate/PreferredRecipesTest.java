@@ -1,0 +1,112 @@
+package io.github.langqi99.aeallpattern.aggregate;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.GenericStack;
+import io.github.langqi99.aeallpattern.TestMinecraftBootstrap;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+class PreferredRecipesTest {
+    private static final IngredientPreference VANILLA = IngredientPreference.of(List.of("minecraft"));
+    private static final ResourceLocation GLASS_TAG = new ResourceLocation("forge", "glass");
+
+    @BeforeAll
+    static void bootstrap() {
+        TestMinecraftBootstrap.initialize();
+    }
+
+    private static GenericStack stack(Item item, long amount) {
+        return new GenericStack(AEItemKey.of(item), amount);
+    }
+
+    private static AggregateRecipe recipe(String id, AggregateInputSlot... slots) {
+        return new AggregateRecipe(
+                id, new ResourceLocation("aeallpattern", id), AggregatePatternKind.PROCESSING,
+                List.of(slots).stream().map(AggregateInputSlot::primary).toList(), List.of(slots),
+                List.of(stack(Items.CHEST, 1)), 0, 1, false);
+    }
+
+    @Test
+    void tagSlotLeadsWithThePreferredMemberAndKeepsIdTagAmountAndCatalystMark() {
+        AggregateInputSlot slot = new AggregateInputSlot(
+                List.of(stack(Items.BLACK_STAINED_GLASS, 3)), Optional.of(GLASS_TAG), true);
+        AggregateRecipe stored = recipe("glass", slot);
+        AggregateRecipe seen = PreferredRecipes.view(List.of(stored), VANILLA,
+                tag -> List.of(Items.GLASS, Items.BLACK_STAINED_GLASS)).get(0);
+        assertEquals(List.of(stack(Items.GLASS, 3)), seen.inputs());
+        assertEquals(stored.patternId(), seen.patternId());
+        assertEquals(slot.itemTag(), seen.inputSlots().get(0).itemTag());
+        assertTrue(seen.inputSlots().get(0).viewerCatalyst());
+    }
+
+    @Test
+    void alternativesAreReorderedNotDropped() {
+        AggregateInputSlot slot = new AggregateInputSlot(
+                List.of(stack(Items.ACACIA_PLANKS, 1), stack(Items.BIRCH_PLANKS, 1)), Optional.empty());
+        AggregateRecipe seen = PreferredRecipes.view(List.of(recipe("planks", slot)),
+                IngredientPreference.of(List.of("minecraft:birch_planks")), tag -> List.of()).get(0);
+        assertEquals(List.of(stack(Items.BIRCH_PLANKS, 1), stack(Items.ACACIA_PLANKS, 1)),
+                seen.inputSlots().get(0).alternatives());
+    }
+
+    @Test
+    void recipesWithoutABetterCandidateAreTheSameObjects() {
+        AggregateRecipe exact = recipe("exact", AggregateInputSlot.exact(stack(Items.IRON_INGOT, 1)));
+        AggregateRecipe missingTag = recipe("missing", new AggregateInputSlot(
+                List.of(stack(Items.GLASS, 1)), Optional.of(new ResourceLocation("gone", "tag"))));
+        List<AggregateRecipe> seen = PreferredRecipes.view(List.of(exact, missingTag), VANILLA, tag -> List.of());
+        assertSame(exact, seen.get(0));
+        assertSame(missingTag, seen.get(1));
+    }
+
+    @Test
+    void unlistedCandidatesAndAnAlreadyLeadingOneChangeNothing() {
+        AggregateRecipe leading = recipe("leading", new AggregateInputSlot(
+                List.of(stack(Items.GLASS, 1)), Optional.of(GLASS_TAG)));
+        assertSame(leading, PreferredRecipes.view(List.of(leading), VANILLA,
+                tag -> List.of(Items.GLASS, Items.BLACK_STAINED_GLASS)).get(0));
+        AggregateRecipe unlisted = recipe("unlisted", new AggregateInputSlot(
+                List.of(stack(Items.BLACK_STAINED_GLASS, 1)), Optional.of(GLASS_TAG)));
+        assertSame(unlisted, PreferredRecipes.view(List.of(unlisted), IngredientPreference.of(List.of("botania")),
+                tag -> List.of(Items.GLASS, Items.BLACK_STAINED_GLASS)).get(0));
+    }
+
+    @Test
+    void changedRecipesKeepOutputFlagsAndHiddenMark() {
+        AggregateInputSlot slot = new AggregateInputSlot(
+                List.of(stack(Items.BLACK_STAINED_GLASS, 1)), Optional.of(GLASS_TAG));
+        AggregateRecipe flagged = new AggregateRecipe(
+                "flagged", new ResourceLocation("aeallpattern", "flagged"), AggregatePatternKind.PROCESSING,
+                List.of(slot.primary()), List.of(slot),
+                List.of(stack(Items.CHEST, 1), stack(Items.STICK, 1)), 0b10, 40, true);
+        AggregateRecipe seen = PreferredRecipes.view(List.of(flagged), VANILLA, tag -> List.of(Items.GLASS)).get(0);
+        assertEquals(List.of(stack(Items.GLASS, 1)), seen.inputs());
+        assertEquals(0b10, seen.probabilisticOutputMask());
+        assertTrue(seen.hiddenIngredients());
+        assertEquals(40, seen.processingTicks());
+        assertEquals(flagged.outputs(), seen.outputs());
+        assertEquals(flagged.recipeId(), seen.recipeId());
+    }
+
+    @Test
+    void eachTagIsLookedUpOnce() {
+        List<ResourceLocation> lookups = new ArrayList<>();
+        AggregateInputSlot slot = new AggregateInputSlot(
+                List.of(stack(Items.BLACK_STAINED_GLASS, 1)), Optional.of(GLASS_TAG));
+        PreferredRecipes.view(List.of(recipe("one", slot, slot), recipe("two", slot)), VANILLA, tag -> {
+            lookups.add(tag);
+            return List.of(Items.GLASS);
+        });
+        assertEquals(List.of(GLASS_TAG), lookups);
+    }
+}
