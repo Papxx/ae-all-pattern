@@ -5,12 +5,22 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
+import appeng.api.stacks.AEItemKey;
+import io.github.langqi99.aeallpattern.TestMinecraftBootstrap;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
 import io.github.langqi99.aeallpattern.aggregate.AggregateSearchMode;
 import java.util.List;
+import java.util.Map;
+import net.minecraft.world.item.Items;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class CompiledRulesTest {
+    @BeforeAll
+    static void bootstrap() {
+        TestMinecraftBootstrap.initialize();
+    }
+
     private static AggregatePatternRules fixedRules() {
         return AggregatePatternRules.migrate(new AggregatePatternSelection(true, List.of("a")), List.of("a", "b", "c"))
                 .withRuleAdded(new RecipeRule("@minecraft", AggregateSearchMode.OUTPUTS, RuleAction.EXCLUDE,
@@ -25,6 +35,17 @@ class CompiledRulesTest {
     @Test
     void stableHashIsPinned() {
         assertEquals(391499064, CompiledRules.of(fixedRules()).stableHash());
+    }
+
+    /** A choice must not rename the recipes it leaves alone. */
+    @Test
+    void stableHashIgnoresIngredients() {
+        var birch = List.of(AEItemKey.of(Items.BIRCH_PLANKS));
+        var choices = new IngredientChoices(birch, Map.of("a", birch));
+        for (var rules : List.of(AggregatePatternRules.EMPTY, fixedRules())) {
+            assertEquals(CompiledRules.of(rules).stableHash(),
+                    CompiledRules.of(rules.withIngredients(choices)).stableHash());
+        }
     }
 
     @Test

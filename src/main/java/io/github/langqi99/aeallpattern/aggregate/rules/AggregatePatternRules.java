@@ -1,5 +1,6 @@
 package io.github.langqi99.aeallpattern.aggregate.rules;
 
+import appeng.api.stacks.AEItemKey;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -13,11 +14,13 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import javax.annotation.Nullable;
+import net.minecraft.nbt.CompoundTag;
 
 /**
- * Rules, manual tile states and per-recipe options of one aggregate pattern.
+ * Rules, manual tile states, per-recipe options and ingredient choices of one aggregate pattern.
  *
  * <p>{@code manual} maps recipe id to {@code true} (forced on) or {@code false} (forced off).
  * {@code baselineOff} holds {@link String#hashCode()} values of recipes that migrating an inverted
@@ -29,7 +32,8 @@ public record AggregatePatternRules(
         List<RecipeRule> rules,
         Map<String, Boolean> manual,
         Map<String, OptionOverrides> recipeOptions,
-        Set<Integer> baselineOff) {
+        Set<Integer> baselineOff,
+        IngredientChoices ingredients) {
     public static final int MAX_RULES = 32;
     public static final int MAX_ID_LENGTH = AggregatePatternSelection.MAX_ID_LENGTH;
 
@@ -44,12 +48,21 @@ public record AggregatePatternRules(
             OptionOverrides.CODEC.fieldOf("overrides").forGetter(OptionsEntry::overrides)
     ).apply(instance, OptionsEntry::new));
 
+    private record ChoiceEntry(String id, List<CompoundTag> items) {
+    }
+
+    private static final Codec<ChoiceEntry> CHOICE_ENTRY_CODEC = RecordCodecBuilder.create(instance -> instance.group(
+            Codec.STRING.fieldOf("id").forGetter(ChoiceEntry::id),
+            CompoundTag.CODEC.listOf().fieldOf("items").forGetter(ChoiceEntry::items)
+    ).apply(instance, ChoiceEntry::new));
+
     /** Stored as an NBT int array. */
     private static final Codec<int[]> INT_ARRAY_CODEC =
             Codec.INT_STREAM.xmap(stream -> stream.toArray(), Arrays::stream);
 
     private record Raw(List<RecipeRule> rules, List<String> forcedOn, List<String> forcedOff,
-            int[] baselineOff, List<OptionsEntry> options) {
+            int[] baselineOff, List<OptionsEntry> options,
+            List<CompoundTag> ingredients, List<ChoiceEntry> recipeIngredients) {
     }
 
     /** Decoding rejects invalid data with an error result instead of throwing. */
@@ -58,7 +71,10 @@ public record AggregatePatternRules(
             StrictFields.optional(Codec.STRING.listOf(), "forced_on", List.of()).forGetter(Raw::forcedOn),
             StrictFields.optional(Codec.STRING.listOf(), "forced_off", List.of()).forGetter(Raw::forcedOff),
             StrictFields.optional(INT_ARRAY_CODEC, "baseline_off", new int[0]).forGetter(Raw::baselineOff),
-            StrictFields.optional(OPTIONS_ENTRY_CODEC.listOf(), "recipe_options", List.of()).forGetter(Raw::options)
+            StrictFields.optional(OPTIONS_ENTRY_CODEC.listOf(), "recipe_options", List.of()).forGetter(Raw::options),
+            StrictFields.optional(CompoundTag.CODEC.listOf(), "ingredients", List.of()).forGetter(Raw::ingredients),
+            StrictFields.optional(CHOICE_ENTRY_CODEC.listOf(), "recipe_ingredients", List.of())
+                    .forGetter(Raw::recipeIngredients)
     ).apply(instance, Raw::new)).flatXmap(
             raw -> {
                 try {
@@ -69,7 +85,11 @@ public record AggregatePatternRules(
                     Arrays.stream(raw.baselineOff).forEach(baseline::add);
                     Map<String, OptionOverrides> options = new LinkedHashMap<>();
                     raw.options.forEach(entry -> options.put(entry.id, entry.overrides));
-                    return DataResult.success(new AggregatePatternRules(raw.rules, manual, options, baseline));
+                    Map<String, List<AEItemKey>> byRecipe = new LinkedHashMap<>();
+                    raw.recipeIngredients.forEach(entry -> byRecipe.put(entry.id, keys(entry.items)));
+                    IngredientChoices ingredients = new IngredientChoices(keys(raw.ingredients), byRecipe);
+                    return DataResult.success(
+                            new AggregatePatternRules(raw.rules, manual, options, baseline, ingredients));
                 } catch (IllegalArgumentException error) {
                     return DataResult.error(error::getMessage);
                 }
@@ -82,13 +102,32 @@ public record AggregatePatternRules(
                 int[] baseline = rules.baselineOff.stream().mapToInt(Integer::intValue).sorted().toArray();
                 List<OptionsEntry> options = new ArrayList<>();
                 rules.recipeOptions.forEach((id, overrides) -> options.add(new OptionsEntry(id, overrides)));
-                return DataResult.success(new Raw(rules.rules, forcedOn, forcedOff, baseline, options));
+                List<ChoiceEntry> recipeIngredients = new ArrayList<>();
+                rules.ingredients.byRecipe()
+                        .forEach((id, items) -> recipeIngredients.add(new ChoiceEntry(id, tags(items))));
+                return DataResult.success(new Raw(rules.rules, forcedOn, forcedOff, baseline, options,
+                        tags(rules.ingredients.everywhere()), recipeIngredients));
             });
 
-    /** Rules without a migration baseline. */
+    /** Skips items of mods that are gone, so the rest of the value stays usable. */
+    private static List<AEItemKey> keys(List<CompoundTag> tags) {
+        return tags.stream().map(AEItemKey::fromTag).filter(Objects::nonNull).toList();
+    }
+
+    private static List<CompoundTag> tags(List<AEItemKey> keys) {
+        return keys.stream().map(AEItemKey::toTag).toList();
+    }
+
+    /** Rules without a migration baseline and without ingredient choices. */
     public AggregatePatternRules(
             List<RecipeRule> rules, Map<String, Boolean> manual, Map<String, OptionOverrides> recipeOptions) {
         this(rules, manual, recipeOptions, Set.of());
+    }
+
+    /** Rules without ingredient choices. */
+    public AggregatePatternRules(List<RecipeRule> rules, Map<String, Boolean> manual,
+            Map<String, OptionOverrides> recipeOptions, Set<Integer> baselineOff) {
+        this(rules, manual, recipeOptions, baselineOff, IngredientChoices.EMPTY);
     }
 
     public AggregatePatternRules {
@@ -104,6 +143,7 @@ public record AggregatePatternRules(
             }
         });
         baselineOff = baselineOff == null || baselineOff.isEmpty() ? Set.of() : Set.copyOf(baselineOff);
+        ingredients = ingredients == null ? IngredientChoices.EMPTY : ingredients;
     }
 
     private static <V> Map<String, V> immutableCopy(@Nullable Map<String, V> source) {
@@ -118,7 +158,7 @@ public record AggregatePatternRules(
         return Collections.unmodifiableMap(copy);
     }
 
-    private static void requireValidId(@Nullable String id) {
+    static void requireValidId(@Nullable String id) {
         if (!isValidId(id)) {
             throw new IllegalArgumentException("invalid aggregate pattern rules id");
         }
@@ -129,7 +169,8 @@ public record AggregatePatternRules(
     }
 
     public boolean isEmpty() {
-        return rules.isEmpty() && manual.isEmpty() && recipeOptions.isEmpty() && baselineOff.isEmpty();
+        return rules.isEmpty() && manual.isEmpty() && recipeOptions.isEmpty() && baselineOff.isEmpty()
+                && ingredients.isEmpty();
     }
 
     /** True when evaluation needs more than manual states: any rule or per-recipe option exists. */
@@ -170,7 +211,7 @@ public record AggregatePatternRules(
                 }
             }
         }
-        return new AggregatePatternRules(rules, updated, recipeOptions, baseline);
+        return new AggregatePatternRules(rules, updated, recipeOptions, baseline, ingredients);
     }
 
     /** Returns every id in {@code ids} to FOLLOW, dropping explicit entries and baseline hashes. */
@@ -195,13 +236,13 @@ public record AggregatePatternRules(
                 changed = true;
             }
         }
-        return changed ? new AggregatePatternRules(rules, updated, recipeOptions, baseline) : this;
+        return changed ? new AggregatePatternRules(rules, updated, recipeOptions, baseline, ingredients) : this;
     }
 
     public AggregatePatternRules withoutAllManual() {
         return manual.isEmpty() && baselineOff.isEmpty()
                 ? this
-                : new AggregatePatternRules(rules, Map.of(), recipeOptions, Set.of());
+                : new AggregatePatternRules(rules, Map.of(), recipeOptions, Set.of(), ingredients);
     }
 
     /** Appends a rule; returns this unchanged when the list already holds {@link #MAX_RULES}. */
@@ -244,7 +285,7 @@ public record AggregatePatternRules(
     }
 
     private AggregatePatternRules withRules(List<RecipeRule> updated) {
-        return new AggregatePatternRules(updated, manual, recipeOptions, baselineOff);
+        return new AggregatePatternRules(updated, manual, recipeOptions, baselineOff, ingredients);
     }
 
     /** Sets the per-recipe options; empty options remove the entry. */
@@ -259,12 +300,18 @@ public record AggregatePatternRules(
         } else {
             updated.put(id, overrides);
         }
-        return new AggregatePatternRules(rules, manual, updated, baselineOff);
+        return new AggregatePatternRules(rules, manual, updated, baselineOff, ingredients);
+    }
+
+    public AggregatePatternRules withIngredients(IngredientChoices choices) {
+        return ingredients.equals(choices)
+                ? this
+                : new AggregatePatternRules(rules, manual, recipeOptions, baselineOff, choices);
     }
 
     /**
-     * Drops manual states, per-recipe options and baseline hashes of recipe ids that are no longer
-     * present; returns this when nothing was dropped.
+     * Drops manual states, per-recipe options, ingredient choices and baseline hashes of recipe ids
+     * that are no longer present; returns this when nothing was dropped.
      */
     public AggregatePatternRules reconciled(Collection<String> currentIds) {
         Collection<String> current = currentIds instanceof Set<?> ? currentIds : new HashSet<>(currentIds);
@@ -272,6 +319,8 @@ public record AggregatePatternRules(
         Map<String, OptionOverrides> keptOptions = new LinkedHashMap<>(recipeOptions);
         boolean changed = keptManual.keySet().retainAll(current);
         changed |= keptOptions.keySet().retainAll(current);
+        IngredientChoices keptIngredients = ingredients.reconciled(current);
+        changed |= keptIngredients != ingredients;
         Set<Integer> keptBaseline = baselineOff;
         if (!baselineOff.isEmpty()) {
             Set<Integer> currentHashes = new HashSet<>(current.size() * 2);
@@ -286,7 +335,9 @@ public record AggregatePatternRules(
                 changed = true;
             }
         }
-        return changed ? new AggregatePatternRules(rules, keptManual, keptOptions, keptBaseline) : this;
+        return changed
+                ? new AggregatePatternRules(rules, keptManual, keptOptions, keptBaseline, keptIngredients)
+                : this;
     }
 
     /**

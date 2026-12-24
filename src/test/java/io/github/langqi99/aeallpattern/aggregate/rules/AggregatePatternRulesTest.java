@@ -7,14 +7,30 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import appeng.api.stacks.AEItemKey;
+import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.JsonOps;
+import io.github.langqi99.aeallpattern.TestMinecraftBootstrap;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternOptions;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
 import io.github.langqi99.aeallpattern.aggregate.AggregateSearchMode;
 import java.util.List;
+import java.util.Map;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionUtils;
+import net.minecraft.world.item.alchemy.Potions;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class AggregatePatternRulesTest {
+    @BeforeAll
+    static void bootstrap() {
+        TestMinecraftBootstrap.initialize();
+    }
+
     @Test
     void overridesApplyOnlySetBits() {
         var base = AggregatePatternOptions.DEFAULT;
@@ -256,5 +272,90 @@ class AggregatePatternRulesTest {
                 .withManual("a", ManualState.FORCED_OFF)
                 .withManual("a", ManualState.FOLLOW);
         assertEquals(old.reconciled(current), clicked.legacySelection(current));
+    }
+
+    private static IngredientChoices someChoices() {
+        var potion = AEItemKey.of(PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.HEALING));
+        var birch = AEItemKey.of(Items.BIRCH_PLANKS);
+        return new IngredientChoices(List.of(birch, potion),
+                Map.of("a", List.of(potion), "b", List.of(AEItemKey.of(Items.GLASS), birch)));
+    }
+
+    private static <T> T encode(DynamicOps<T> ops, AggregatePatternRules rules) {
+        return AggregatePatternRules.CODEC.encodeStart(ops, rules)
+                .getOrThrow(false, error -> { throw new AssertionError(error); });
+    }
+
+    private static <T> AggregatePatternRules decode(DynamicOps<T> ops, T value) {
+        return AggregatePatternRules.CODEC.parse(ops, value)
+                .getOrThrow(false, error -> { throw new AssertionError(error); });
+    }
+
+    @Test
+    void ingredientChoicesRoundTrip() {
+        var rules = AggregatePatternRules.EMPTY.withIngredients(someChoices());
+        assertEquals(someChoices(), decode(NbtOps.INSTANCE, encode(NbtOps.INSTANCE, rules)).ingredients());
+        assertEquals(someChoices(), decode(JsonOps.INSTANCE, encode(JsonOps.INSTANCE, rules)).ingredients());
+    }
+
+    @Test
+    void oldRulesHaveNoIngredientFields() {
+        var rules = AggregatePatternRules.EMPTY.withManual("a", ManualState.FORCED_OFF);
+        var tag = (CompoundTag) encode(NbtOps.INSTANCE, rules);
+        assertFalse(tag.contains("ingredients"));
+        assertFalse(tag.contains("recipe_ingredients"));
+        assertEquals(IngredientChoices.EMPTY, decode(NbtOps.INSTANCE, tag).ingredients());
+    }
+
+    @Test
+    void itemsOfRemovedModsAreSkipped() {
+        String removed = "{\"id\":\"removedmod:planks\"}";
+        String birch = "{\"id\":\"minecraft:birch_planks\"}";
+        var json = com.google.gson.JsonParser.parseString("{\"forced_off\":[\"x\"],"
+                + "\"ingredients\":[" + removed + "," + birch + "],"
+                + "\"recipe_ingredients\":[{\"id\":\"a\",\"items\":[" + removed + "," + birch + "]},"
+                + "{\"id\":\"b\",\"items\":[" + removed + "]}]}");
+        var rules = decode(JsonOps.INSTANCE, json);
+        var kept = List.of(AEItemKey.of(Items.BIRCH_PLANKS));
+        assertEquals(new IngredientChoices(kept, Map.of("a", kept)), rules.ingredients());
+        assertEquals(ManualState.FORCED_OFF, rules.manualState("x"));
+    }
+
+    @Test
+    void everyEditKeepsTheIngredients() {
+        var rule = new RecipeRule("q", AggregateSearchMode.OUTPUTS, RuleAction.EXCLUDE, OptionOverrides.NONE);
+        var other = new RecipeRule("r", AggregateSearchMode.OUTPUTS, RuleAction.EXCLUDE, OptionOverrides.NONE);
+        var rules = AggregatePatternRules.EMPTY
+                .withIngredients(someChoices())
+                .withRuleAdded(rule)
+                .withRuleAdded(other)
+                .withManual("a", ManualState.FORCED_ON);
+        for (var edited : List.of(
+                rules,
+                rules.withManual("b", ManualState.FORCED_OFF),
+                rules.withoutManual(List.of("a")),
+                rules.withoutAllManual(),
+                rules.withRuleReplaced(0, other),
+                rules.withRuleRemoved(0),
+                rules.withRuleMoved(0, 1),
+                rules.withRecipeOptions("a", OptionOverrides.NONE.with(2, false)))) {
+            assertEquals(someChoices(), edited.ingredients(), edited.toString());
+        }
+    }
+
+    @Test
+    void reconcileDropsTheIngredientsOfMissingRecipes() {
+        var rules = AggregatePatternRules.EMPTY.withIngredients(someChoices());
+        assertSame(rules, rules.reconciled(List.of("a", "b")));
+        var reconciled = rules.reconciled(List.of("b")).ingredients();
+        assertEquals(someChoices().everywhere(), reconciled.everywhere());
+        assertEquals(java.util.Set.of("b"), reconciled.byRecipe().keySet());
+    }
+
+    @Test
+    void ingredientsAreContentButNoRules() {
+        var rules = AggregatePatternRules.EMPTY.withIngredients(someChoices());
+        assertFalse(rules.isEmpty());
+        assertFalse(rules.hasRulesOrOptions());
     }
 }
