@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.11-beta.1 - unreleased
 
 - Aggregate patterns: new **Rules** tab. A rule matches recipes by search query and either excludes them or gives them their own encoding options; right-clicking a tile sets options for that recipe alone. Manual pins beat rules, rules also cover recipes added by a later reload or pack update, and each pattern holds up to 32 rules. The existing selection of saved patterns is carried over into pins.
 - Aggregate search: `*` works as a wildcard in tags, for example `$*/copper`.
