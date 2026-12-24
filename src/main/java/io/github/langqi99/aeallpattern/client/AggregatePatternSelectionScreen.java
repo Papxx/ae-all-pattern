@@ -632,10 +632,12 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
                 searchBox != null && !searchBox.getValue().isBlank(),
                 payload.totalResults(),
                 payload.selectedResults());
+        // The server re-sends the current page unasked, under the same request id, after every change.
+        boolean requested = searchPending;
         searchPending = false;
-        scrollRow = 0;
+        scrollRow = SelectionGridScroll.rowAfterResult(
+                scrollRow, requested, menu.entries().size(), columns, visibleRows);
         updatePageButtons();
-        clampScroll();
     }
 
     @Override
