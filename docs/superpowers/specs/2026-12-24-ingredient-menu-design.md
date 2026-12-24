@@ -104,6 +104,7 @@ Saving sends the wanted state of every changed ingredient. The server looks up t
 and accepts only items that this ingredient allows. The network protocol goes from 5 to 6.
 
 A recipe with an own choice gets the same corner mark as a recipe with own options, and a line in its tooltip.
+The tooltip of every recipe also says that a right-click opens the window.
 
 ### Screens
 

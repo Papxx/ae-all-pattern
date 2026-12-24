@@ -359,7 +359,9 @@ public record IngredientRow(
 - A left click on an item calls the callback with `row.choose(item, wholePattern)` and returns to the recipe window; "Automatic" does the same with `row.clear(wholePattern)`. Escape and "Cancel" return without a change.
 - Items show their tooltip. The search box has the focus when the screen opens.
 
-**Tile:** the corner mark for own options also appears for `ownIngredients`, and the tooltip gets the line `own_ingredients`.
+**Tile:** the corner mark for own options also appears for `ownIngredients`, and the tooltip gets the line `own_ingredients`. The last line of every tile tooltip is `open_recipe` in dark grey, because nothing else in the game says that a right-click opens the window.
+
+**Count at the bottom of the recipes tab:** when `selected_count` does not fit, show only the numbers (`2 / 2`). At 426 x 240 GUI pixels the German text is cut to "Ausgewählt 2 /", which reads like a wrong number.
 
 **Texts**, prefix `gui.aeallpattern.aggregate_rules.`:
 
@@ -378,6 +380,7 @@ public record IngredientRow(
 | `editor.ingredient.scope_pattern` | Whole pattern | Ganzes Muster | 整张样板 |
 | `editor.ingredient.scope_pattern.tooltip` | Changes every recipe of this pattern that accepts the item and has no choice of its own | Ändert jedes Rezept dieses Musters, das den Gegenstand annimmt und keine eigene Wahl hat | 更改此样板中所有接受该物品且没有单独选择的配方 |
 | `own_ingredients` | Own ingredient choice | Eigene Zutatenwahl | 已自选原料 |
+| `open_recipe` | Right-click: ingredients and options | Rechtsklick: Zutaten und Optionen | 右键：原料与选项 |
 
 - [ ] **Step 1: Write the client test**
 
