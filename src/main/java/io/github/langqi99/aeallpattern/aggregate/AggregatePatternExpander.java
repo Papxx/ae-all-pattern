@@ -837,7 +837,7 @@ public final class AggregatePatternExpander {
         CraftingRecipe recipe = found.orElseThrow();
         ItemStack[] grid = recipe.getIngredients().isEmpty()
                 ? storedGrid
-                : craftingGrid(recipe, aggregate.outputs().get(0).what().getId());
+                : craftingGrid(recipe, aggregate);
         if (Arrays.stream(grid).allMatch(ItemStack::isEmpty)) {
             return ItemStack.EMPTY;
         }
@@ -907,7 +907,7 @@ public final class AggregatePatternExpander {
                 options.allowItemSubstitutions());
     }
 
-    private static ItemStack[] craftingGrid(CraftingRecipe recipe, ResourceLocation product) {
+    private static ItemStack[] craftingGrid(CraftingRecipe recipe, AggregateRecipe aggregate) {
         ItemStack[] grid = new ItemStack[9];
         Arrays.fill(grid, ItemStack.EMPTY);
         List<Ingredient> ingredients = recipe.getIngredients();
@@ -918,13 +918,13 @@ public final class AggregatePatternExpander {
                 for (int column = 0; column < width; column++) {
                     int ingredientIndex = row * width + column;
                     if (ingredientIndex < ingredients.size()) {
-                        grid[row * 3 + column] = chooseItem(ingredients.get(ingredientIndex), product);
+                        grid[row * 3 + column] = chooseItem(ingredients.get(ingredientIndex), aggregate);
                     }
                 }
             }
         } else {
             for (int index = 0; index < Math.min(grid.length, ingredients.size()); index++) {
-                grid[index] = chooseItem(ingredients.get(index), product);
+                grid[index] = chooseItem(ingredients.get(index), aggregate);
             }
         }
         return grid;
@@ -944,12 +944,24 @@ public final class AggregatePatternExpander {
         return grid;
     }
 
-    /** Same choice as the catalog view: the best listed item that is not the product, else the first id. */
-    private static ItemStack chooseItem(Ingredient ingredient, ResourceLocation product) {
-        List<ItemStack> candidates = Arrays.stream(ingredient.getItems())
+    /**
+     * Follows the catalog view, so that the pattern uses the item the screen shows. Old catalogs
+     * store no alternatives, and a recipe can change after the scan; then the preference decides
+     * here. An empty preference always takes the first id.
+     */
+    private static ItemStack chooseItem(Ingredient ingredient, AggregateRecipe aggregate) {
+        IngredientPreference preference = IngredientPreference.current();
+        List<ItemStack> accepted = Arrays.stream(ingredient.getItems())
                 .filter(stack -> !stack.isEmpty())
                 .toList();
-        return IngredientPreference.current()
+        List<ItemStack> shown = preference.isEmpty() ? List.of() : accepted.stream()
+                .filter(stack -> aggregate.inputSlots().stream()
+                        .filter(AggregateInputSlot::hasAlternatives)
+                        .anyMatch(slot -> slot.primary().what().equals(AEItemKey.of(stack))))
+                .toList();
+        List<ItemStack> candidates = shown.isEmpty() ? accepted : shown;
+        ResourceLocation product = aggregate.outputs().get(0).what().getId();
+        return preference
                 .leading(candidates, stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()), product::equals)
                 .or(() -> candidates.stream().min(Comparator.comparing(AggregatePatternExpander::itemIdentity)))
                 .map(stack -> stack.copyWithCount(1))

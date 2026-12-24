@@ -43,6 +43,9 @@ final class PreferredRecipes {
             AggregateRecipe recipe,
             IngredientPreference preference,
             Function<ResourceLocation, List<Item>> tagMembers) {
+        if (resultCopiesInputs(recipe)) {
+            return recipe;
+        }
         Set<ResourceLocation> products = recipe.outputs().stream()
                 .map(output -> output.what().getId())
                 .collect(Collectors.toSet());
@@ -58,6 +61,20 @@ final class PreferredRecipes {
             }
         }
         return slots == null ? recipe : recipe.withInputSlots(slots);
+    }
+
+    /**
+     * True when the stored result carries data of the stored inputs, for example an armor trim or a
+     * dyed item. Other inputs would make another result than the screen shows.
+     */
+    private static boolean resultCopiesInputs(AggregateRecipe recipe) {
+        if (recipe.kind() == AggregatePatternKind.PROCESSING) {
+            return false;
+        }
+        return recipe.outputs().stream().anyMatch(output -> output.what() instanceof AEItemKey result
+                && result.hasTag()
+                && (recipe.kind() == AggregatePatternKind.SMITHING
+                        || recipe.inputs().stream().anyMatch(input -> input.what().getId().equals(result.getId()))));
     }
 
     private static AggregateInputSlot withPreferredCandidate(

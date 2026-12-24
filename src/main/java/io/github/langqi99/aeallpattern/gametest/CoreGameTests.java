@@ -4672,6 +4672,54 @@ public final class CoreGameTests {
         helper.succeed();
     }
 
+    /** An ingredient list without a tag: the scan stores it sorted, the recipe declares coal first. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void craftingPatternUsesTheIngredientTheScreenShows(GameTestHelper helper) {
+        AggregateInputSlot fuel = new AggregateInputSlot(
+                List.of(stack(Items.CHARCOAL, 1), stack(Items.COAL, 1)), Optional.empty());
+        AggregateInputSlot stick = AggregateInputSlot.exact(stack(Items.STICK, 1));
+        ItemStack aggregate = rulesMenuAggregate(helper, "preference_torch_machine", new AggregateRecipe(
+                "pref-torch", new ResourceLocation("minecraft", "torch"), AggregatePatternKind.CRAFTING,
+                List.of(fuel.primary(), stick.primary()), List.of(fuel, stick),
+                List.of(stack(Items.TORCH, 4)), 1));
+        var player = filterMenuPlayer(helper, aggregate);
+        withPreference(List.of("minecraft"), () -> {
+            var menu = filterSelectionMenu(player, aggregate, helper);
+            Set<AEKey> shown = menu.entries().get(0).inputs().stream()
+                    .map(GenericStack::what).collect(java.util.stream.Collectors.toSet());
+            Set<AEKey> used = java.util.Arrays.stream(onlyChild(helper, aggregate).getInputs())
+                    .map(input -> input.getPossibleInputs()[0].what()).collect(java.util.stream.Collectors.toSet());
+            assertValueEqual(helper, used, shown, "the pattern uses another ingredient than the screen shows");
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void armorTrimPatternMakesTheShownArmor(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var recipeId = new ResourceLocation("minecraft", "coast_armor_trim_smithing_template_smithing_trim");
+        var recipe = (net.minecraft.world.item.crafting.SmithingRecipe)
+                level.getRecipeManager().byKey(recipeId).orElseThrow();
+        var table = new net.minecraft.world.SimpleContainer(
+                new ItemStack(Items.COAST_ARMOR_TRIM_SMITHING_TEMPLATE),
+                new ItemStack(Items.CHAINMAIL_BOOTS), new ItemStack(Items.AMETHYST_SHARD));
+        GenericStack result = Objects.requireNonNull(
+                GenericStack.fromItemStack(recipe.assemble(table, level.registryAccess())));
+        List<AggregateInputSlot> slots = List.of(
+                AggregateInputSlot.exact(stack(Items.COAST_ARMOR_TRIM_SMITHING_TEMPLATE, 1)),
+                new AggregateInputSlot(List.of(stack(Items.CHAINMAIL_BOOTS, 1)),
+                        Optional.of(net.minecraft.tags.ItemTags.TRIMMABLE_ARMOR.location())),
+                new AggregateInputSlot(List.of(stack(Items.AMETHYST_SHARD, 1)),
+                        Optional.of(net.minecraft.tags.ItemTags.TRIM_MATERIALS.location())));
+        ItemStack aggregate = rulesMenuAggregate(helper, "preference_trim_machine", new AggregateRecipe(
+                "pref-trim", recipeId, AggregatePatternKind.SMITHING,
+                slots.stream().map(AggregateInputSlot::primary).toList(), slots, List.of(result), 1));
+        withPreference(List.of("minecraft"), () -> assertValueEqual(helper,
+                onlyChild(helper, aggregate).getOutputs()[0].what(), result.what(),
+                "the pattern makes another armor than the screen shows"));
+        helper.succeed();
+    }
+
     /** Changes the config value and fires the event Forge sends when the file changed on disk. */
     private static void reloadPreference(List<String> entries) {
         AeAllPatternCommonConfig.INGREDIENT_PREFERENCE.set(entries);

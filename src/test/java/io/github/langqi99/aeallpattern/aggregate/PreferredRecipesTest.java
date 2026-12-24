@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Optional;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -126,6 +127,29 @@ class PreferredRecipesTest {
                 List.of(slot.primary()), List.of(slot), List.of(stack(Items.BLACK_STAINED_GLASS, 1)), 0, 1, false);
         assertEquals(List.of(stack(Items.GLASS, 1)), PreferredRecipes.view(List.of(stored), VANILLA,
                 tag -> List.of(Items.GLASS, Items.BLACK_STAINED_GLASS)).get(0).inputs());
+    }
+
+    @Test
+    void aResultThatCopiesItsInputsKeepsTheStoredInputs() {
+        // An armor trim: the stored result shows this armor with this material.
+        ItemStack trimmed = new ItemStack(Items.CHAINMAIL_BOOTS);
+        trimmed.getOrCreateTag().putString("Trim", "amethyst");
+        List<AggregateInputSlot> slots = List.of(
+                AggregateInputSlot.exact(stack(Items.COAST_ARMOR_TRIM_SMITHING_TEMPLATE, 1)),
+                new AggregateInputSlot(List.of(stack(Items.CHAINMAIL_BOOTS, 1)),
+                        Optional.of(new ResourceLocation("minecraft", "trimmable_armor"))),
+                new AggregateInputSlot(List.of(stack(Items.AMETHYST_SHARD, 1), stack(Items.DIAMOND, 1)),
+                        Optional.empty()));
+        IngredientPreference preference =
+                IngredientPreference.of(List.of("minecraft", "minecraft:diamond"));
+        for (AggregatePatternKind kind : List.of(AggregatePatternKind.SMITHING, AggregatePatternKind.CRAFTING)) {
+            AggregateRecipe stored = new AggregateRecipe(
+                    "trim", new ResourceLocation("minecraft", "trim"), kind,
+                    slots.stream().map(AggregateInputSlot::primary).toList(), slots,
+                    List.of(new GenericStack(AEItemKey.of(trimmed), 1)), 0, 1, false);
+            assertSame(stored, PreferredRecipes.view(List.of(stored), preference,
+                    tag -> List.of(Items.NETHERITE_HELMET, Items.CHAINMAIL_BOOTS)).get(0));
+        }
     }
 
     @Test
