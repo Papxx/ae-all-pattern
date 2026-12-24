@@ -127,7 +127,7 @@ Run: `./gradlew test --offline --tests '*IngredientPreferenceTest' --tests '*Pre
 
 - [ ] **Step 8: Update the comment of `ingredientPreference` in `AeAllPatternCommonConfig`**
 
-The third line becomes two: `"then the earlier entry wins. If no entry matches, the alphabetically first id leads."` and `"An empty list always takes the alphabetically first id, as before 0.2.11."`.
+It says: exact ids beat mod ids, then the earlier entry wins. If no entry matches or the list is empty, crafting recipes and item tags use the alphabetically first id, as before 0.2.11, and other recipes the first item they list.
 
 - [ ] **Step 9: Run all unit tests and the GameTests of the minimal and the PackagedAuto profile, expect all green**
 
@@ -308,6 +308,7 @@ public record IngredientRow(
 - `choose(item, true)` sets the choice of the pattern and removes the own one; `choose(item, false)` sets only the own one. `clear(true)` removes both, `clear(false)` only the own one.
 - Rows follow the order of the slots. If there are more than `MAX_ROWS`, choosable rows come first and the rest is cut. Rows are grouped by the set of accepted items; slots without a choice are grouped by their leading key.
 - `setIngredients` works on the rows it computes itself. A change for an unknown slot or with an item outside the candidates is ignored; the other changes still count. `patternChoice` touches the pattern-wide list only when it differs from the current one of that row. All changes go through one `applyRules`.
+- The menu writes only to the pattern it was opened with. `applyRules` drops the edit when the held item belongs to another catalog, or when its stored rules (none counts as `EMPTY`) are not the ones the menu holds. This also protects the edits that exist today; without it, a pattern that was swapped into the hand would get all rules of the other one.
 - Follow `AggregateRecipeOptionsPayload` for decoding: client requests decode to null when malformed. Items use `AEItemKey.writeToPacket` and `fromPacket`.
 - `PROTOCOL` becomes `"6"`; the new payloads are registered after the existing ones.
 
@@ -325,7 +326,7 @@ public record IngredientRow(
 - `choosingInTheMenuChangesTileAndPattern`: `setIngredients` with an own choice: the tile leads with it and has `ownIngredients`, the child of the held item uses it, the rows report `RECIPE`. Then `clear(false)`: the tile has no mark and the rules of the item are gone.
 - `choosingForTheWholePatternReachesOtherRecipes`: the second recipe shows `PATTERN`, its tile has no mark.
 - `invalidIngredientChangesAreIgnored`: an item that is no candidate, the product, slot 99, an unknown recipe id: the item stack is unchanged. One valid change next to an invalid one is applied.
-- `aMenuWithoutItsPatternChangesNothing`: the pattern is replaced in the hand by another pattern of another catalog before `setIngredients`: the new pattern stays unchanged.
+- `aMenuWithoutItsPatternChangesNothing`: before `setIngredients` and before a tile click, the pattern in the hand is replaced by a pattern of another catalog, and in a second round by a pattern of the same catalog that has its own rules: the new pattern stays unchanged both times.
 - `searchPagesCarryTheIngredientMark`: `AggregateSearchResultPayload` round trip with `ownIngredients`.
 
 - [ ] **Step 4: Run them, expect failures; implement menu, handlers and registration; run all unit tests and the minimal profile, expect all green**

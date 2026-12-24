@@ -27,7 +27,9 @@ The player wants generated patterns to use the ordinary item without fixing reci
 2. The default is `["minecraft"]`, so issue 53 is fixed without any setup.
 3. Between candidates with the same rank, the order of the recipe or tag decides. That gives plain glass
    and oak planks, because Forge and Minecraft list those first.
-4. An empty list gives the patterns of version 0.2.10.
+4. An empty list gives the patterns of version 0.2.10, except where that version used another item than its
+   own screen showed (goal 5): table crafter packages from EMI catalogs, and crafting recipes whose result
+   copies input data.
 5. The selection screen, the search and the rules use the same leading item as the published pattern.
 6. A changed list takes effect without a restart and without generating patterns again.
 
