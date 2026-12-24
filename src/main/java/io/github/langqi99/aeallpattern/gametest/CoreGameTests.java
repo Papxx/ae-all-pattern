@@ -2433,55 +2433,26 @@ public final class CoreGameTests {
      */
     @GameTest(template = "empty", timeoutTicks = 120)
     public static void catalogRefreshDropsRunningExpansionOfOldCatalog(GameTestHelper helper) {
-        var server = helper.getLevel().getServer();
-        var library = AggregatePatternLibrary.get(server);
-        ResourceLocation catalyst = new ResourceLocation("aeallpattern", "outdated_job_machine");
-        String machine = "block.aeallpattern.outdated_job_machine";
-        List<AggregateRecipe> old = new ArrayList<>();
-        List<AggregateRecipe> changed = new ArrayList<>();
-        for (int index = 0; index < 40; index++) {
-            old.add(scannedRecipe("old-" + index, "outdated/" + index, Items.RAW_IRON, 1 + index));
-            changed.add(scannedRecipe("new-" + index, "outdated/" + index, Items.RAW_GOLD, 1 + index));
-        }
-        AggregatePatternRef ref = library.put(server, catalyst, machine, old);
-        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
-        ModDataComponents.setAggregatePattern(aggregate, ref);
-
-        AggregatePatternExpander.setSynchronous(false);
-        try {
-            boolean[] retryRequested = {false};
-            AggregatePatternExpander.expandScheduled(aggregate, helper.getLevel(), () -> retryRequested[0] = true);
-            library.replace(server, ref.libraryId(), catalyst, machine, changed);
-            AggregatePatternExpander.clearCaches();
-            AggregatePatternExpander.expandScheduled(aggregate, helper.getLevel(), () -> { });
-            for (int tick = 0; tick < 200; tick++) {
-                AggregatePatternExpander.tickServer(server);
-            }
-            AggregatePatternExpander.ScheduledExpansion done =
-                    AggregatePatternExpander.expandScheduledWithStatus(aggregate, helper.getLevel(), null);
-            helper.assertTrue(done.complete(), "the refreshed catalog did not finish expanding");
-            assertValueEqual(helper, new HashSet<>(firstInputs(done.children())), Set.of(Items.RAW_GOLD),
-                    "the refreshed catalog published recipes of the old one");
-            helper.assertTrue(retryRequested[0], "the provider waiting for the old expansion was not called back");
-        } finally {
-            AggregatePatternExpander.clearServerState(server);
-            AggregatePatternExpander.setSynchronous(true);
-        }
-        helper.succeed();
+        assertRefreshDropsRunningExpansion(helper, "outdated_job_machine", "old-", "new-", false);
     }
 
     /** A rescan that keeps every id leaves the content hash, and so the cache key, as it was. */
     @GameTest(template = "empty", timeoutTicks = 120)
     public static void catalogRefreshDropsRunningExpansionWithTheSameIds(GameTestHelper helper) {
+        assertRefreshDropsRunningExpansion(helper, "same_id_job_machine", "same-", "same-", true);
+    }
+
+    private static void assertRefreshDropsRunningExpansion(
+            GameTestHelper helper, String machineName, String oldIdPrefix, String newIdPrefix, boolean sameHash) {
         var server = helper.getLevel().getServer();
         var library = AggregatePatternLibrary.get(server);
-        ResourceLocation catalyst = new ResourceLocation("aeallpattern", "same_id_job_machine");
-        String machine = "block.aeallpattern.same_id_job_machine";
+        ResourceLocation catalyst = new ResourceLocation("aeallpattern", machineName);
+        String machine = "block.aeallpattern." + machineName;
         List<AggregateRecipe> old = new ArrayList<>();
         List<AggregateRecipe> changed = new ArrayList<>();
         for (int index = 0; index < 40; index++) {
-            old.add(scannedRecipe("same-" + index, "same/" + index, Items.RAW_IRON, 1 + index));
-            changed.add(scannedRecipe("same-" + index, "same/" + index, Items.RAW_GOLD, 1 + index));
+            old.add(scannedRecipe(oldIdPrefix + index, machineName + "/" + index, Items.RAW_IRON, 1 + index));
+            changed.add(scannedRecipe(newIdPrefix + index, machineName + "/" + index, Items.RAW_GOLD, 1 + index));
         }
         AggregatePatternRef ref = library.put(server, catalyst, machine, old);
         ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
@@ -2493,8 +2464,9 @@ public final class CoreGameTests {
             boolean[] retryRequested = {false};
             AggregatePatternExpander.expandScheduled(aggregate, helper.getLevel(), () -> retryRequested[0] = true);
             library.replace(server, ref.libraryId(), catalyst, machine, changed);
-            assertValueEqual(helper, library.find(ref.libraryId()).orElseThrow().contentHash(), oldHash,
-                    "the test needs two catalogs with the same content hash");
+            String newHash = library.find(ref.libraryId()).orElseThrow().contentHash();
+            assertValueEqual(helper, newHash.equals(oldHash), sameHash,
+                    "the catalogs do not have the content hashes this test is about");
             AggregatePatternExpander.clearCaches();
             AggregatePatternExpander.expandScheduled(aggregate, helper.getLevel(), () -> { });
             for (int tick = 0; tick < 200; tick++) {
@@ -3237,11 +3209,28 @@ public final class CoreGameTests {
         ModDataComponents.setAggregatePattern(aggregate, ref);
         // Old catalogs store no alternatives, so the preference has to pick from the recipe.
         AggregateInputSlot acacia = AggregateInputSlot.exact(stack(Items.ACACIA_PLANKS, 5));
-        ItemStack oldAggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
-        ModDataComponents.setAggregatePattern(oldAggregate, AggregatePatternLibrary.get(server).put(
-                server, crafter, "block.packagedexcrafting.basic_crafter", List.of(new AggregateRecipe(
+        // A library keeps one catalog per catalyst, so these two use other names of the same crafter.
+        AggregatePatternRef oldRef = AggregatePatternLibrary.get(server).put(
+                server, new ResourceLocation("extendedcrafting", "basic_table"),
+                "block.packagedexcrafting.basic_crafter", List.of(new AggregateRecipe(
                         "pref-table-old", recipeId, AggregatePatternKind.PROCESSING, List.of(acacia.primary()),
-                        List.of(acacia), List.of(stack(Items.BARREL, 1)), 1))));
+                        List.of(acacia), List.of(stack(Items.BARREL, 1)), 1)));
+        ItemStack oldAggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(oldAggregate, oldRef);
+        // Here the screen and the preference alone disagree: the screen takes the first listed item of
+        // the stored list, and acacia, which the preference ranks higher, is not on it.
+        AggregateInputSlot oakOrBirch = new AggregateInputSlot(
+                List.of(stack(Items.OAK_PLANKS, 5), stack(Items.BIRCH_PLANKS, 5)), Optional.empty());
+        AggregatePatternRef listRef = AggregatePatternLibrary.get(server).put(
+                server, new ResourceLocation("applied_extended_crafting", "table_basic_pattern_provider"),
+                "block.packagedexcrafting.basic_crafter", List.of(new AggregateRecipe(
+                        "pref-table-list", recipeId, AggregatePatternKind.PROCESSING, List.of(oakOrBirch.primary()),
+                        List.of(oakOrBirch), List.of(stack(Items.BARREL, 1)), 1)));
+        ItemStack listAggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(listAggregate, listRef);
+        assertValueEqual(helper,
+                Set.of(ref.libraryId(), oldRef.libraryId(), listRef.libraryId()).size(), 3,
+                "the catalogs of this test overwrite each other");
         BlockPos providerPos = new BlockPos(1, 1, 0);
         helper.setBlock(providerPos, providerBlock.get());
         helper.runAfterDelay(5, () -> {
@@ -3259,6 +3248,11 @@ public final class CoreGameTests {
                 withPreference(List.of("minecraft"), () -> assertValueEqual(helper,
                         packageInputs(helper, provider, oldAggregate), Set.of(AEItemKey.of(Items.OAK_PLANKS)),
                         "an old catalog does not use the first planks of the tag"));
+                withPreference(List.of("minecraft:acacia_planks", "minecraft:birch_planks"),
+                        () -> assertValueEqual(helper,
+                                packageInputs(helper, provider, listAggregate),
+                                Set.of(AEItemKey.of(Items.BIRCH_PLANKS)),
+                                "the package does not follow the screen"));
             } finally {
                 recipeManager.replaceRecipes(recipes);
             }
