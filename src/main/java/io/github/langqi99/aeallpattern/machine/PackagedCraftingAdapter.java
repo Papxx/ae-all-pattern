@@ -216,7 +216,11 @@ final class PackagedCraftingAdapter implements MachineAdapter {
                 return null;
             }
             RecipeLayout layout = layout(spec, recipe);
-            Object info = createRecipeInfo(level, spec, recipe.getId(), layout, layout.primaryInputs());
+            List<ItemStack> inputs = layout.inputAlternatives().stream()
+                    .map(choices -> AggregatePatternExpander.preferredItem(choices, aggregateRecipe)
+                            .orElse(choices.get(0)).copy())
+                    .toList();
+            Object info = createRecipeInfo(level, spec, recipe.getId(), layout, inputs);
             return invokeBoolean(info, "isValid") && matchesOutput(info, aggregateRecipe) ? info : null;
         } catch (ReflectiveOperationException | RuntimeException error) {
             AeAllPattern.LOGGER.debug(

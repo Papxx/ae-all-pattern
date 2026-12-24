@@ -945,25 +945,30 @@ public final class AggregatePatternExpander {
     }
 
     /**
-     * Follows the catalog view, so that the pattern uses the item the screen shows. Old catalogs
-     * store no alternatives, and a recipe can change after the scan; then the preference decides
-     * here. An empty preference always takes the first id.
+     * The item that leads an ingredient of a recipe built from the recipe manager. It follows the
+     * catalog view, so that the pattern uses the item the screen shows. Old catalogs store no
+     * alternatives, and a recipe can change after the scan; then the preference decides here.
+     *
+     * @return empty when no entry names an accepted item; the caller then takes the first id
      */
-    private static ItemStack chooseItem(Ingredient ingredient, AggregateRecipe aggregate) {
-        IngredientPreference preference = IngredientPreference.current();
-        List<ItemStack> accepted = Arrays.stream(ingredient.getItems())
-                .filter(stack -> !stack.isEmpty())
-                .toList();
-        List<ItemStack> shown = preference.isEmpty() ? List.of() : accepted.stream()
+    public static Optional<ItemStack> preferredItem(List<ItemStack> accepted, AggregateRecipe aggregate) {
+        List<ItemStack> shown = accepted.stream()
                 .filter(stack -> aggregate.inputSlots().stream()
                         .filter(AggregateInputSlot::hasAlternatives)
                         .anyMatch(slot -> slot.primary().what().equals(AEItemKey.of(stack))))
                 .toList();
-        List<ItemStack> candidates = shown.isEmpty() ? accepted : shown;
         ResourceLocation product = aggregate.outputs().get(0).what().getId();
-        return preference
-                .leading(candidates, stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()), product::equals)
-                .or(() -> candidates.stream().min(Comparator.comparing(AggregatePatternExpander::itemIdentity)))
+        return IngredientPreference.current().leading(
+                shown.isEmpty() ? accepted : shown,
+                stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()), product::equals);
+    }
+
+    private static ItemStack chooseItem(Ingredient ingredient, AggregateRecipe aggregate) {
+        List<ItemStack> accepted = Arrays.stream(ingredient.getItems())
+                .filter(stack -> !stack.isEmpty())
+                .toList();
+        return preferredItem(accepted, aggregate)
+                .or(() -> accepted.stream().min(Comparator.comparing(AggregatePatternExpander::itemIdentity)))
                 .map(stack -> stack.copyWithCount(1))
                 .orElse(ItemStack.EMPTY);
     }

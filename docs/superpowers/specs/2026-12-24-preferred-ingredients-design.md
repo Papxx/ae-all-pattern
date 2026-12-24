@@ -89,6 +89,10 @@ unchanged, and recipes without a better candidate are the same objects as before
   the next listed glass.
 - A machine recipe that returns the stored candidate, such as a tool or a mold, keeps it. Its outputs
   were recorded for that candidate and would be wrong for another one.
+- A crafting or smithing result that copies data of its inputs, such as an armor trim, keeps the stored
+  inputs. Otherwise the pattern would make another armor than the screen shows.
+- Patterns that are rebuilt from the recipe (crafting table, table crafter packages) take the item the
+  view shows. Old catalogs without stored alternatives let the preference decide directly.
 
 The view is cached per catalog. It is rebuilt when the recipe generation or the content hash changes.
 

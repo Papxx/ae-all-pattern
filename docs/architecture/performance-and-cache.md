@@ -13,6 +13,7 @@
 2. `Adapter + machine type -> RecipeCatalog`：不可变、按代数替换。
 3. `Binding -> immutable virtual pattern list`：由稳定指纹构建，在绑定或配方代数变化时替换。
 4. `AggregatePatternExpander`：每台服务器缓存已展开的聚合样板（默认 1024 张，`aggregateExpansionCacheEntries` 可调）与单条配方（最多 200,000 条）。键包含配方代数、目录哈希、选项和规则，因此任何一项变化都会得到新的展开结果。
+5. `AggregatePatternLibrary.preferredRecipes`：每个目录缓存一份按优先原料排序的配方视图，不写入存档。目录哈希、配方代数或 `ingredientPreference` 变化时重建；列表变化还会提升配方代数，使第 4 层一并失效。
 
 目录有 4096 硬上限、重建计数和明确失效条件。进程级缓存用 `RecipeManager` 弱键，值中不保存 Level、BlockEntity 或 Grid。
 
