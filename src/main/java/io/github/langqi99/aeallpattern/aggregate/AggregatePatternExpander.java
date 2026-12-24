@@ -902,7 +902,7 @@ public final class AggregatePatternExpander {
         if (rawRecipe.isEmpty() || !(rawRecipe.orElseThrow() instanceof StonecutterRecipe recipe)) {
             return ItemStack.EMPTY;
         }
-        AEItemKey input = itemKey(aggregate.inputs().get(0));
+        AEItemKey input = acceptedItem(aggregate, recipe.getIngredients().get(0)::test, level);
         AEItemKey output = itemKey(aggregate.outputs().get(0));
         if (input == null || output == null) {
             return ItemStack.EMPTY;
@@ -919,9 +919,9 @@ public final class AggregatePatternExpander {
         if (rawRecipe.isEmpty() || !(rawRecipe.orElseThrow() instanceof SmithingRecipe recipe)) {
             return ItemStack.EMPTY;
         }
-        AEItemKey template = findItemKey(aggregate.inputs(), recipe::isTemplateIngredient);
-        AEItemKey base = findItemKey(aggregate.inputs(), recipe::isBaseIngredient);
-        AEItemKey addition = findItemKey(aggregate.inputs(), recipe::isAdditionIngredient);
+        AEItemKey template = acceptedItem(aggregate, recipe::isTemplateIngredient, level);
+        AEItemKey base = acceptedItem(aggregate, recipe::isBaseIngredient, level);
+        AEItemKey addition = acceptedItem(aggregate, recipe::isAdditionIngredient, level);
         AEItemKey output = itemKey(aggregate.outputs().get(0));
         if (template == null || base == null || addition == null || output == null) {
             return ItemStack.EMPTY;
@@ -1023,14 +1023,26 @@ public final class AggregatePatternExpander {
         return PreferredRecipes.identity(BuiltInRegistries.ITEM.getKey(stack.getItem()), stack.getTag());
     }
 
-    private static AEItemKey findItemKey(List<GenericStack> stacks, Predicate<ItemStack> predicate) {
-        for (GenericStack stack : stacks) {
-            AEItemKey key = itemKey(stack);
-            if (key != null && predicate.test(key.getReadOnlyStack())) {
-                return key;
-            }
-        }
-        return null;
+    /**
+     * The stored item that goes into an ingredient of a stonecutting or smithing pattern. The leading
+     * items come first, so a pattern that works keeps its definition. A datapack can narrow a recipe
+     * after the scan; then another candidate of a slot takes over, but never a product.
+     *
+     * @return null when the recipe accepts none of them
+     */
+    static AEItemKey acceptedItem(AggregateRecipe aggregate, Predicate<ItemStack> accepted, Level level) {
+        Set<ResourceLocation> products = aggregate.outputs().stream()
+                .map(output -> output.what().getId())
+                .collect(Collectors.toSet());
+        return Stream.concat(
+                        aggregate.inputs().stream(),
+                        aggregate.inputSlots().stream()
+                                .flatMap(slot -> slot.resolve(level).stream())
+                                .filter(stack -> !products.contains(stack.what().getId())))
+                .map(AggregatePatternExpander::itemKey)
+                .filter(key -> key != null && accepted.test(key.getReadOnlyStack()))
+                .findFirst()
+                .orElse(null);
     }
 
     private static AEItemKey itemKey(GenericStack stack) {

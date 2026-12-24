@@ -5266,6 +5266,43 @@ public final class CoreGameTests {
         helper.succeed();
     }
 
+    /** A datapack can narrow a recipe after the scan: the list still holds the picked item. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void aStaleChoiceKeepsTheStonecuttingRecipe(GameTestHelper helper) {
+        AggregateInputSlot input = new AggregateInputSlot(
+                List.of(stack(Items.STONE, 1), stack(Items.COBBLESTONE, 1)), Optional.empty());
+        assertStaleChoiceIsHarmless(helper, "choice_stale_cutting_machine", new AggregateRecipe(
+                "choice-cutting", new ResourceLocation("minecraft", "stone_slab_from_stone_stonecutting"),
+                AggregatePatternKind.STONECUTTING, List.of(input.primary()), List.of(input),
+                List.of(stack(Items.STONE_SLAB, 2)), 1), Items.COBBLESTONE);
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void aStaleChoiceKeepsTheSmithingRecipe(GameTestHelper helper) {
+        List<AggregateInputSlot> slots = List.of(
+                AggregateInputSlot.exact(stack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE, 1)),
+                AggregateInputSlot.exact(stack(Items.DIAMOND_SWORD, 1)),
+                new AggregateInputSlot(
+                        List.of(stack(Items.NETHERITE_INGOT, 1), stack(Items.DIAMOND, 1)), Optional.empty()));
+        assertStaleChoiceIsHarmless(helper, "choice_stale_smithing_machine", new AggregateRecipe(
+                "choice-smithing", new ResourceLocation("minecraft", "netherite_sword_smithing"),
+                AggregatePatternKind.SMITHING, slots.stream().map(AggregateInputSlot::primary).toList(), slots,
+                List.of(Objects.requireNonNull(GenericStack.fromItemStack(new ItemStack(Items.NETHERITE_SWORD)))),
+                1), Items.DIAMOND);
+    }
+
+    private static void assertStaleChoiceIsHarmless(
+            GameTestHelper helper, String machine, AggregateRecipe recipe, net.minecraft.world.item.Item stale) {
+        ItemStack aggregate = rulesMenuAggregate(helper, machine, recipe);
+        withPreference(List.of("minecraft"), () -> {
+            AEItemKey automatic = definition(helper, aggregate, recipe.patternId());
+            chooseIngredients(aggregate, forRecipe(recipe.patternId(), stale));
+            assertValueEqual(helper, definition(helper, aggregate, recipe.patternId()), automatic,
+                    "a choice the recipe no longer accepts changed the pattern");
+        });
+        helper.succeed();
+    }
+
     /** Position says how many ingredients come before: each takes the leading item of its own slot. */
     @GameTest(template = "empty")
     public static void leadingItemFollowsTheSlotOfTheIngredient(GameTestHelper helper) {
