@@ -7,6 +7,7 @@
 - Aggregate patterns: new **Rules** tab. A rule matches recipes by search query and either excludes them or gives them their own encoding options; right-clicking a tile sets options for that recipe alone. Manual pins beat rules, rules also cover recipes added by a later reload or pack update, and each pattern holds up to 32 rules. The existing selection of saved patterns is carried over into pins.
 - Aggregate search: `*` works as a wildcard in tags, for example `$*/copper`.
 - Fix a crash and missing recipes when a pattern reports an empty (`null`) input candidate. One such recipe stopped the provider from publishing every recipe after it (seen with AE2 and Advanced AE pattern providers, LangQi99/ae-all-pattern#52).
+- Fix recipes that were switched off being published again after a restart. KubeJS numbers recipes of the same product anew on every load, and some items carry changing NBT; the world-entry rescan then took such a recipe for a new one and dropped its manual state and options. A rescan now recognizes the recipes it already knows and keeps them.
 - Network protocol 5 carries the rules. Update clients and servers together.
 - Documentation: refresh the support matrix, limitations, troubleshooting and roadmap, list every page in the documentation index, and check links and version tables in CI.
 

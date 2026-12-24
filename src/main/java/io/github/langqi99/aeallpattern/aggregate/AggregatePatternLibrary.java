@@ -58,24 +58,12 @@ public final class AggregatePatternLibrary extends SavedData {
         if (recipes.isEmpty() || recipes.size() > AggregatePatternData.configuredRecipeLimit()) {
             throw new IllegalArgumentException("invalid aggregate library recipe count: " + recipes.size());
         }
-        String hash = contentHash(recipes);
         Entry entry = entries.values().stream()
                 .filter(candidate -> candidate.catalystId().equals(catalystId)
                         && candidate.batchCount() == 1)
                 .findFirst().orElse(null);
         UUID id = entry == null ? UUID.randomUUID() : entry.libraryId();
-        int pageCount = ceilDiv(recipes.size(), PAGE_SIZE);
-        var storage = server.overworld().getDataStorage();
-        for (int pageIndex = 0; pageIndex < pageCount; pageIndex++) {
-            int from = pageIndex * PAGE_SIZE;
-            int to = Math.min(recipes.size(), from + PAGE_SIZE);
-            storage.set(pageName(id, pageIndex), new Page(recipes.subList(from, to)));
-        }
-        Entry updated = new Entry(id, catalystId, machineTranslationKey, hash, recipes.size(), pageCount,
-                hash, recipes.size(), 0, 1, recipes.size());
-        entries.put(id, updated);
-        setDirty();
-        return updated.toRef();
+        return write(server, id, catalystId, machineTranslationKey, recipes);
     }
 
     /** Replaces one existing single-item catalog while keeping every item reference valid. */
@@ -93,7 +81,19 @@ public final class AggregatePatternLibrary extends SavedData {
         if (recipes.size() > AggregatePatternData.configuredRecipeLimit()) {
             throw new IllegalArgumentException("invalid aggregate library recipe count: " + recipes.size());
         }
-        String hash = contentHash(recipes);
+        return write(server, libraryId, catalystId, machineTranslationKey, recipes);
+    }
+
+    /** Stores a scan as the catalog {@code libraryId}; recipes it already holds keep their ids. */
+    private AggregatePatternRef write(
+            MinecraftServer server,
+            UUID libraryId,
+            ResourceLocation catalystId,
+            String machineTranslationKey,
+            List<AggregateRecipe> scanned) {
+        List<AggregateRecipe> recipes =
+                StableRecipeIds.carryOver(recipes(server, libraryId).orElse(List.of()), scanned);
+        String hash = contentHash(scanned, recipes);
         int pageCount = ceilDiv(recipes.size(), PAGE_SIZE);
         var storage = server.overworld().getDataStorage();
         for (int pageIndex = 0; pageIndex < pageCount; pageIndex++) {
@@ -105,6 +105,8 @@ public final class AggregatePatternLibrary extends SavedData {
                 libraryId, catalystId, machineTranslationKey, hash, recipes.size(), pageCount,
                 hash, Math.max(1, recipes.size()), 0, 1, recipes.size());
         entries.put(libraryId, updated);
+        // The hash covers ids and marks, not item data such as the NBT of an output.
+        preferredViews.remove(libraryId);
         setDirty();
         return updated.toRef();
     }
@@ -220,19 +222,38 @@ public final class AggregatePatternLibrary extends SavedData {
     }
 
     public static String contentHash(List<AggregateRecipe> recipes) {
+        return contentHash(recipes, recipes);
+    }
+
+    /**
+     * Hash of a {@code scanned} catalog that is stored as {@code recipes}, the same recipes partly
+     * under ids of earlier scans. The ids a scan computes follow the content, so kept ids are only
+     * appended to them; without kept ids the hash equals the one of {@link #contentHash(List)}.
+     */
+    static String contentHash(List<AggregateRecipe> scanned, List<AggregateRecipe> recipes) {
+        List<String> lines = new ArrayList<>(scanned.size());
+        for (int index = 0; index < scanned.size(); index++) {
+            AggregateRecipe recipe = scanned.get(index);
+            String keptId = recipes.get(index).patternId();
+            lines.add(keptId.equals(recipe.patternId())
+                    ? hashLine(recipe) : hashLine(recipe) + ":stored-as:" + keptId);
+        }
+        lines.sort(null);
+        return hashPatternIds(lines);
+    }
+
+    private static String hashLine(AggregateRecipe recipe) {
         // Evidence changes must invalidate expansion caches without changing recipe IDs,
         // which are also the player's persistent selection keys.
         // The hidden-ingredient mark feeds the recipe set filters, so it is part of the hash too;
         // the suffix is only appended when set, keeping every existing hash unchanged.
-        return hashPatternIds(recipes.stream().map(recipe -> {
-            String hidden = recipe.hiddenIngredients() ? ":hidden" : "";
-            if (recipe.inputSlots().stream().noneMatch(AggregateInputSlot::viewerCatalyst)) {
-                return recipe.patternId() + hidden;
-            }
-            String signature = recipe.inputSlots().stream().map(slot -> slot.viewerCatalyst() ? "1" : "0")
-                    .reduce("", String::concat);
-            return recipe.patternId() + ":viewer-catalysts:" + signature + hidden;
-        }).sorted().toList());
+        String hidden = recipe.hiddenIngredients() ? ":hidden" : "";
+        if (recipe.inputSlots().stream().noneMatch(AggregateInputSlot::viewerCatalyst)) {
+            return recipe.patternId() + hidden;
+        }
+        String signature = recipe.inputSlots().stream().map(slot -> slot.viewerCatalyst() ? "1" : "0")
+                .reduce("", String::concat);
+        return recipe.patternId() + ":viewer-catalysts:" + signature + hidden;
     }
 
     private static String hashPatternIds(List<String> patternIds) {

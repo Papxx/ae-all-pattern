@@ -2384,6 +2384,105 @@ public final class CoreGameTests {
         helper.succeed();
     }
 
+    /** KubeJS numbers recipes of one product anew on every load; a pin has to follow its recipe. */
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void catalogRefreshKeepsManualStatesOfRenumberedRecipes(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var library = AggregatePatternLibrary.get(server);
+        ResourceLocation catalyst = new ResourceLocation("aeallpattern", "renumbered_machine");
+        String machine = "block.aeallpattern.renumbered_machine";
+        AggregatePatternRef ref = library.put(server, catalyst, machine, List.of(
+                scannedRecipe("scan-1-raw", "kjs/ingot", Items.RAW_IRON, 1),
+                scannedRecipe("scan-1-nugget", "kjs/ingot_2", Items.IRON_NUGGET, 1)));
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+        ModDataComponents.setAggregatePatternRules(aggregate,
+                AggregatePatternRules.EMPTY.withManual("scan-1-raw", ManualState.FORCED_OFF));
+        String hash = library.find(ref.libraryId()).orElseThrow().contentHash();
+
+        library.replace(server, ref.libraryId(), catalyst, machine, List.of(
+                scannedRecipe("scan-2-nugget", "kjs/ingot", Items.IRON_NUGGET, 1),
+                scannedRecipe("scan-2-raw", "kjs/ingot_2", Items.RAW_IRON, 1)));
+        AggregatePatternExpander.clearCaches();
+
+        assertValueEqual(helper, firstInputs(AggregatePatternExpander.expand(aggregate, helper.getLevel())),
+                List.of(Items.IRON_NUGGET),
+                "a refresh with new recipe numbers changed what the player had switched off");
+        assertValueEqual(helper,
+                library.recipes(server, ref.libraryId()).orElseThrow().stream()
+                        .map(recipe -> recipe.recipeId().getPath()).toList(),
+                List.of("kjs/ingot", "kjs/ingot_2"),
+                "the catalog kept outdated recipe numbers, which AE2 uses to look recipes up");
+        helper.assertFalse(hash.equals(library.find(ref.libraryId()).orElseThrow().contentHash()),
+                "renumbered recipes did not change the content hash that expansion caches rely on");
+
+        // Creating a second pattern for the machine replaces the shared catalog as well.
+        library.put(server, catalyst, machine, List.of(
+                scannedRecipe("scan-3-raw", "kjs/ingot", Items.RAW_IRON, 1),
+                scannedRecipe("scan-3-nugget", "kjs/ingot_2", Items.IRON_NUGGET, 1)));
+        AggregatePatternExpander.clearCaches();
+        assertValueEqual(helper, firstInputs(AggregatePatternExpander.expand(aggregate, helper.getLevel())),
+                List.of(Items.IRON_NUGGET),
+                "creating another pattern for the machine changed what the player had switched off");
+        helper.succeed();
+    }
+
+    /**
+     * A refresh keeps pattern ids while recipe contents may change, so an expansion that is still
+     * running for the old catalog must not feed the per-recipe cache the new catalog reads.
+     */
+    @GameTest(template = "empty", timeoutTicks = 120)
+    public static void catalogRefreshDropsRunningExpansionOfOldCatalog(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var library = AggregatePatternLibrary.get(server);
+        ResourceLocation catalyst = new ResourceLocation("aeallpattern", "outdated_job_machine");
+        String machine = "block.aeallpattern.outdated_job_machine";
+        List<AggregateRecipe> old = new ArrayList<>();
+        List<AggregateRecipe> changed = new ArrayList<>();
+        for (int index = 0; index < 40; index++) {
+            old.add(scannedRecipe("old-" + index, "outdated/" + index, Items.RAW_IRON, 1 + index));
+            changed.add(scannedRecipe("new-" + index, "outdated/" + index, Items.RAW_GOLD, 1 + index));
+        }
+        AggregatePatternRef ref = library.put(server, catalyst, machine, old);
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+
+        AggregatePatternExpander.setSynchronous(false);
+        try {
+            boolean[] retryRequested = {false};
+            AggregatePatternExpander.expandScheduled(aggregate, helper.getLevel(), () -> retryRequested[0] = true);
+            library.replace(server, ref.libraryId(), catalyst, machine, changed);
+            AggregatePatternExpander.clearCaches();
+            AggregatePatternExpander.expandScheduled(aggregate, helper.getLevel(), () -> { });
+            for (int tick = 0; tick < 200; tick++) {
+                AggregatePatternExpander.tickServer(server);
+            }
+            AggregatePatternExpander.ScheduledExpansion done =
+                    AggregatePatternExpander.expandScheduledWithStatus(aggregate, helper.getLevel(), null);
+            helper.assertTrue(done.complete(), "the refreshed catalog did not finish expanding");
+            assertValueEqual(helper, new HashSet<>(firstInputs(done.children())), Set.of(Items.RAW_GOLD),
+                    "the refreshed catalog published recipes of the old one");
+            helper.assertTrue(retryRequested[0], "the provider waiting for the old expansion was not called back");
+        } finally {
+            AggregatePatternExpander.clearServerState(server);
+            AggregatePatternExpander.setSynchronous(true);
+        }
+        helper.succeed();
+    }
+
+    /** One scan result: {@code patternId} is what this scan computed, the content tells recipes apart. */
+    private static AggregateRecipe scannedRecipe(
+            String patternId, String recipePath, net.minecraft.world.item.Item input, int inputCount) {
+        return new AggregateRecipe(patternId, new ResourceLocation("aeallpattern", recipePath),
+                List.of(stack(input, inputCount)), List.of(stack(Items.IRON_INGOT, 1)), 1);
+    }
+
+    private static List<net.minecraft.world.item.Item> firstInputs(List<IPatternDetails> children) {
+        return children.stream()
+                .map(child -> ((AEItemKey) child.getInputs()[0].getPossibleInputs()[0].what()).getItem())
+                .toList();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 80)
     public static void rulesStoreMigratesOldSelectionOnce(GameTestHelper helper) {
         var server = helper.getLevel().getServer();
