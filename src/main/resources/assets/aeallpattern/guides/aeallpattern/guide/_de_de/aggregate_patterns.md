@@ -25,6 +25,12 @@ Große Kataloge werden in der Server-Bibliothek gespeichert und in begrenzten Se
 
 Das Deaktivieren eines Rezepts entfernt es aus dem veröffentlichten Katalog. Kodierungs-Optionen wie das Entfernen von Flüssigkeiten, Chemikalien oder Katalysatoren können Muster für die echte Maschine ungeeignet machen: aktiviere sie nur, wenn deine Automatisierung diese Anforderungen separat bereitstellt.
 
+### Bevorzugte Zutaten
+
+Manche Rezepte nehmen mehrere Gegenstände an, zum Beispiel beliebiges Glas. Das Muster stellt einen davon nach vorne: Ohne Gegenstands-Ersetzung wird nur dieser verwendet. Mit Ersetzung nimmt AE ihn zuerst und stellt ihn her, wenn nichts auf Lager ist. Welcher das ist, bestimmt die Server-Einstellung `aggregatePattern.ingredientPreference`. Standardmäßig gehen Vanilla-Gegenstände vor, in der Reihenfolge des Rezepts oder Tags; aus beliebigem Glas wird also einfaches Glas. Ergänze eine Mod-ID wie `ae2` oder eine Gegenstands-ID wie `minecraft:birch_planks`. Gegenstands-IDs gehen vor Mod-IDs, danach zählt der frühere Eintrag. Eine leere Liste nimmt die alphabetisch erste ID. Der Verwaltungsbildschirm zeigt den verwendeten Gegenstand.
+
+Lass laufende Herstellungsaufträge fertig werden, bevor du die Liste änderst. Muster mit geändertem ersten Gegenstand werden neu veröffentlicht, und ein laufender Auftrag kann sein Muster verlieren.
+
 ### Rezeptmengen-Regeln
 
 Drei optionale Regeln bereinigen die Rezeptmenge eines Musters. Alle sind standardmäßig aus und werden pro Muster in dessen Einstellungen gesetzt (auch auf der Einstellungsseite des Auswahlbildschirms).

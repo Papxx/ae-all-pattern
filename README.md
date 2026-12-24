@@ -72,6 +72,8 @@ Your choices are stored on the physical item as recipe IDs. Clicking a tile pins
 - A manual pin beats an exclude rule. For options, the recipe's own value beats the last matching rule, which beats the pattern setting.
 - **Reset manual** removes the pins, including those carried over from an older version.
 
+**Preferred ingredients.** When a recipe accepts several items, for example any glass, `aggregatePattern.ingredientPreference` in the server's common config decides which one leads. The default `["minecraft"]` prefers vanilla items, so any glass means plain glass. Entries are mod IDs or item IDs (`minecraft:birch_planks`); item IDs beat mod IDs, then the earlier entry wins. An empty list picks the first ID in alphabetical order, as versions before 0.2.11 did. Finish running crafting jobs before changing it.
+
 Recipe set rules (all off by default, per pattern, also on the selection screen's settings page):
 
 | Setting | Effect | Default |
@@ -187,6 +189,8 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 - 配方页的**搜索 → 规则**按钮把当前搜索变成规则。右击卡片可单独设置该配方的选项。
 - 手动固定优先于排除规则。选项的优先级为：配方自身的值 > 最后一条匹配的规则 > 样板设置。
 - **重置手动**会清除所有固定状态，包括从旧版本转换来的固定。
+
+**优先原料。** 当配方的一个输入接受多种物品（例如任意玻璃）时，由服务端通用配置中的 `aggregatePattern.ingredientPreference` 决定首选物品。默认值 `["minecraft"]` 优先原版物品，因此“任意玻璃”会使用普通玻璃。条目可以是模组 ID 或物品 ID（`minecraft:birch_planks`）；物品 ID 优先于模组 ID，其次靠前的条目优先。留空则使用按字母顺序最靠前的 ID，与 0.2.11 之前的版本相同。修改前请先让正在进行的合成任务完成。
 
 配方集规则（默认全部关闭，按样板设置，选择界面的设置页同样可用）：
 

@@ -2,6 +2,8 @@
 
 ## 0.2.11-beta.1 - unreleased
 
+- Finish running crafting jobs before updating: patterns whose leading ingredient changes get a new definition, and a running job can lose its pattern. Set `aggregatePattern.ingredientPreference = []` to keep the old choice. Saved patterns, selections and catalogs stay valid.
+- Aggregate patterns lead with a sensible ingredient when a recipe accepts several. The new config list `aggregatePattern.ingredientPreference` (mod IDs or item IDs, default `["minecraft"]`) replaces the alphabetical choice, which picked Bifrost glass for any glass. The management screen, the search and the rules use the same ingredient, and a changed list takes effect without a restart (LangQi99/ae-all-pattern#53).
 - Aggregate patterns: new **Rules** tab. A rule matches recipes by search query and either excludes them or gives them their own encoding options; right-clicking a tile sets options for that recipe alone. Manual pins beat rules, rules also cover recipes added by a later reload or pack update, and each pattern holds up to 32 rules. The existing selection of saved patterns is carried over into pins.
 - Aggregate search: `*` works as a wildcard in tags, for example `$*/copper`.
 - Fix a crash and missing recipes when a pattern reports an empty (`null`) input candidate. One such recipe stopped the provider from publishing every recipe after it (seen with AE2 and Advanced AE pattern providers, LangQi99/ae-all-pattern#52).

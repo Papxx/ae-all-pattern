@@ -25,6 +25,12 @@ Large catalogs are stored in the server library and transferred in bounded pages
 
 Disabling a recipe removes it from the published catalog. Encoding options such as removing fluids, chemicals or catalysts can make patterns unsuitable for the real machine: enable them only when your automation supplies those requirements separately.
 
+### Preferred ingredients
+
+Some recipes accept several items, for example any glass. The pattern leads with one of them: with item substitution off it is the only item used, with substitution on AE takes it first and crafts it when nothing is in stock. The server config `aggregatePattern.ingredientPreference` decides which one. By default vanilla items lead, in the order of the recipe or tag, so any glass means plain glass. Add a mod ID such as `ae2` or an item ID such as `minecraft:birch_planks`; item IDs beat mod IDs, then the earlier entry wins. An empty list picks the first ID in alphabetical order. The management panel shows the item that is used.
+
+Let running crafting jobs finish before you change the list. Patterns whose leading item changes are published anew, and a running job can lose its pattern.
+
 ### Recipe set rules
 
 Three optional rules clean up the recipe set of one pattern. All are off by default and are set per pattern in its settings (also on the selection screen's settings page).

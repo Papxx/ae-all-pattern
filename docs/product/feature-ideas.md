@@ -13,7 +13,7 @@ comparable mods. Every "missing" statement below was checked against the code of
 | Milestone | Content | State |
 | --- | --- | --- |
 | M0 | Land what already exists: rules tab, NPE fix, CI fix, Smart Doubling, Material Groups | Code exists on branches |
-| M1 | Preferred ingredients | [Design](../superpowers/specs/2026-12-24-preferred-ingredients-design.md) and [plan](../superpowers/plans/2026-12-24-preferred-ingredients.md) approved |
+| M1 | Preferred ingredients | [Design](../superpowers/specs/2026-12-24-preferred-ingredients-design.md) and [plan](../superpowers/plans/2026-12-24-preferred-ingredients.md) implemented for 0.2.11-beta.1, not released |
 | M2 | Selection screen: find, understand and clean up recipes faster | Idea |
 | M3 | Router: use existing stock first, and explain the choice | Idea |
 | M4 | Share rules and settings between patterns and players | Idea |
@@ -46,10 +46,10 @@ Two points need care:
 
 ## M1: preferred ingredients
 
-**Problem.** When a recipe accepts a tag, the mod encodes the alphabetically first registry id.
-`botania:` and `ae2:` sort before `minecraft:`, so a recipe that needs any glass gets Bifrost glass
+**Problem.** When a recipe accepts a tag, the mod encoded the alphabetically first registry id.
+`botania:` and `ae2:` sort before `minecraft:`, so a recipe that needs any glass got Bifrost glass
 ([issue 53](https://github.com/LangQi99/ae-all-pattern/issues/53)). With item substitution off, the
-pattern only accepts that item. With it on, AE2 may use any glass.
+pattern only accepted that item. With it on, AE2 could use any glass.
 
 **Idea.** An ordered list of mods and items decides which candidate leads. The default prefers vanilla
 items. An empty list restores the old choice.
