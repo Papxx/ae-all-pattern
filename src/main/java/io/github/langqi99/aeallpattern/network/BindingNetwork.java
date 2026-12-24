@@ -16,7 +16,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 
 /** Forge 1.20.1 SimpleChannel transport for the same bounded payloads as main. */
 public final class BindingNetwork {
-    private static final String PROTOCOL = "5";
+    private static final String PROTOCOL = "6";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(AeAllPattern.MOD_ID, "main"),
             () -> PROTOCOL,
@@ -86,6 +86,23 @@ public final class BindingNetwork {
         register(AggregateRulesSyncPayload.class, AggregateRulesSyncPayload.STREAM_CODEC,
                 NetworkDirection.PLAY_TO_CLIENT, (payload, context) -> client(() ->
                         ClientNetworkHandlers.handle(payload)));
+        register(AggregateIngredientsRequestPayload.class, AggregateIngredientsRequestPayload.STREAM_CODEC,
+                NetworkDirection.PLAY_TO_SERVER, (payload, context) -> {
+                    ServerPlayer player = context.getSender();
+                    if (player != null && player.containerMenu instanceof AggregatePatternSelectionMenu menu) {
+                        menu.sendIngredients(player, payload.requestId(), payload.patternId());
+                    }
+                });
+        register(AggregateIngredientRowPayload.class, AggregateIngredientRowPayload.STREAM_CODEC,
+                NetworkDirection.PLAY_TO_CLIENT, (payload, context) -> client(() ->
+                        ClientNetworkHandlers.handle(payload)));
+        register(AggregateIngredientChoicePayload.class, AggregateIngredientChoicePayload.STREAM_CODEC,
+                NetworkDirection.PLAY_TO_SERVER, (payload, context) -> {
+                    ServerPlayer player = context.getSender();
+                    if (player != null && player.containerMenu instanceof AggregatePatternSelectionMenu menu) {
+                        menu.setIngredients(player, payload.patternId(), payload.changes());
+                    }
+                });
     }
 
     private static <T> void register(

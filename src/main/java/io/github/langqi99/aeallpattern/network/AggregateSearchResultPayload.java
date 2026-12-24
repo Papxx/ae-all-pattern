@@ -97,9 +97,10 @@ public record AggregateSearchResultPayload(
                 tileStates);
     }
 
-    /** Published flag in bit 0 and the manual state in bits 1-2; the decider is implied. */
+    /** Published flag in bit 0, manual state in bits 1-2, own ingredients in bit 3; the decider is implied. */
     private static void writeTileState(FriendlyByteBuf buffer, TileState state) {
-        buffer.writeByte((state.published() ? 1 : 0) | state.manual().ordinal() << 1);
+        buffer.writeByte((state.published() ? 1 : 0) | state.manual().ordinal() << 1
+                | (state.ownIngredients() ? 8 : 0));
         buffer.writeVarInt(state.ruleIndex() + 1);
         buffer.writeVarInt(state.recipeOptions().setMask());
         buffer.writeVarInt(state.recipeOptions().valueMask());
@@ -109,8 +110,8 @@ public record AggregateSearchResultPayload(
     private static TileState readTileState(FriendlyByteBuf buffer) {
         int bits = buffer.readUnsignedByte();
         ManualState[] manualStates = ManualState.values();
-        int manual = bits >> 1;
-        if (manual >= manualStates.length) {
+        int manual = bits >> 1 & 3;
+        if (bits > 15 || manual >= manualStates.length) {
             throw new IllegalArgumentException("invalid tile state: " + bits);
         }
         int ruleIndex = buffer.readVarInt() - 1;
@@ -122,7 +123,8 @@ public record AggregateSearchResultPayload(
         if (excludingRule < -1 || excludingRule >= AggregatePatternRules.MAX_RULES) {
             throw new IllegalArgumentException("invalid tile excluding rule: " + excludingRule);
         }
-        return TileState.of((bits & 1) != 0, manualStates[manual], ruleIndex, options, excludingRule);
+        return TileState.of(
+                (bits & 1) != 0, manualStates[manual], ruleIndex, options, excludingRule, (bits & 8) != 0);
     }
 
     private static ExclusionReason readReason(FriendlyByteBuf buffer) {

@@ -150,15 +150,18 @@ public final class AggregatePatternLibrary extends SavedData {
     }
 
     /**
-     * The stored recipes with the ingredient the pattern uses first in every input slot. Everything that
-     * shows, searches or publishes recipes reads this view; only generation and rescans work on
-     * {@link #recipes}.
+     * The stored recipes with the ingredient the pattern uses first in every input slot, without the
+     * choices of one pattern: for recipe ids and for the automatic item of an ingredient.
      */
     public Optional<List<AggregateRecipe>> preferredRecipes(MinecraftServer server, UUID libraryId) {
         return preferredView(server, libraryId).map(PreferredView::recipes);
     }
 
-    /** {@link #preferredRecipes} with the items the player of one pattern picked in front. */
+    /**
+     * {@link #preferredRecipes} with the items the player of one pattern picked in front. Everything that
+     * shows, searches or publishes recipes reads this view; only generation and rescans work on
+     * {@link #recipes}.
+     */
     public Optional<List<AggregateRecipe>> preferredRecipes(
             MinecraftServer server, UUID libraryId, IngredientChoices choices) {
         return preferredView(server, libraryId).map(view -> choices.isEmpty()
@@ -189,7 +192,7 @@ public final class AggregatePatternLibrary extends SavedData {
         });
     }
 
-    private static List<Item> tagMembers(MinecraftServer server, ResourceLocation tag) {
+    static List<Item> tagMembers(MinecraftServer server, ResourceLocation tag) {
         return server.registryAccess().registryOrThrow(Registries.ITEM)
                 .getTag(TagKey.create(Registries.ITEM, tag))
                 .map(members -> members.stream().map(Holder::value).toList())

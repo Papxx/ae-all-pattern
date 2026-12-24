@@ -2,6 +2,7 @@ package io.github.langqi99.aeallpattern.client;
 
 import io.github.langqi99.aeallpattern.aggregate.AggregateMetadataView;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelectionMenu;
+import io.github.langqi99.aeallpattern.network.AggregateIngredientRowPayload;
 import io.github.langqi99.aeallpattern.network.AggregateMetadataPayload;
 import io.github.langqi99.aeallpattern.network.AggregateRulePreviewResultPayload;
 import io.github.langqi99.aeallpattern.network.AggregateRulesSyncPayload;
@@ -44,6 +45,14 @@ public final class ClientNetworkHandlers {
         if (minecraft.player != null
                 && minecraft.player.containerMenu instanceof AggregatePatternSelectionMenu menu) {
             menu.setPreviewCount(payload.requestId(), payload.matchCount());
+        }
+    }
+
+    public static void handle(AggregateIngredientRowPayload payload) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player != null
+                && minecraft.player.containerMenu instanceof AggregatePatternSelectionMenu menu) {
+            menu.receiveIngredient(payload.requestId(), payload.index(), payload.count(), payload.row());
         }
     }
 }

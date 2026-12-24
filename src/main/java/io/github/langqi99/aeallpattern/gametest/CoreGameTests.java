@@ -38,6 +38,7 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternRef;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderExpansion;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelectionMenu;
+import io.github.langqi99.aeallpattern.aggregate.IngredientRow;
 import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
 import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRulesStore;
 import io.github.langqi99.aeallpattern.aggregate.rules.IngredientChoices;
@@ -46,6 +47,8 @@ import io.github.langqi99.aeallpattern.aggregate.rules.OptionOverrides;
 import io.github.langqi99.aeallpattern.aggregate.rules.RecipeRule;
 import io.github.langqi99.aeallpattern.aggregate.rules.RuleAction;
 import io.github.langqi99.aeallpattern.aggregate.rules.RuleEvaluator;
+import io.github.langqi99.aeallpattern.network.AggregateIngredientChoicePayload.Change;
+import io.github.langqi99.aeallpattern.network.AggregateIngredientRowPayload;
 import io.github.langqi99.aeallpattern.network.AggregateRuleEditPayload;
 import io.github.langqi99.aeallpattern.network.AggregateTileClickPayload;
 import io.github.langqi99.aeallpattern.network.AggregateSearchResultPayload;
@@ -2847,9 +2850,10 @@ public final class CoreGameTests {
                 "scope-both", "scope-unrelated")) {
             forcedOff.put(id, false);
         }
+        AggregatePatternRules stored = new AggregatePatternRules(List.of(), forcedOff, Map.of());
+        ModDataComponents.setAggregatePatternRules(aggregate, stored);
         var menu = new AggregatePatternSelectionMenu(1, player.getInventory(), InteractionHand.MAIN_HAND,
-                AggregatePatternSelectionMenu.entriesFromRecipes(recipes),
-                new AggregatePatternRules(List.of(), forcedOff, Map.of()));
+                AggregatePatternSelectionMenu.entriesFromRecipes(recipes), stored);
         String query = "=minecraft:iron_ingot";
 
         menu.applySearch(player, query, AggregateSearchMode.OUTPUTS, 1, UUID.randomUUID());
@@ -5300,6 +5304,288 @@ public final class CoreGameTests {
             assertValueEqual(helper, definition(helper, aggregate, recipe.patternId()), automatic,
                     "a choice the recipe no longer accepts changed the pattern");
         });
+        helper.succeed();
+    }
+
+    /** Three slots of any planks and one of redstone, as a scan stores a piston. */
+    private static AggregateRecipe pistonRecipe(String patternId) {
+        AggregateInputSlot planks = new AggregateInputSlot(
+                List.of(stack(Items.ACACIA_PLANKS, 1)), Optional.of(ItemTags.PLANKS.location()));
+        List<AggregateInputSlot> slots = List.of(
+                planks, planks, planks, AggregateInputSlot.exact(stack(Items.REDSTONE, 1)));
+        return new AggregateRecipe(
+                patternId, new ResourceLocation("minecraft", "piston"), AggregatePatternKind.CRAFTING,
+                slots.stream().map(AggregateInputSlot::primary).toList(), slots,
+                List.of(stack(Items.PISTON, 1)), 1);
+    }
+
+    private static Change change(int slot, net.minecraft.world.item.Item own, net.minecraft.world.item.Item all) {
+        return new Change(slot, own == null ? null : AEItemKey.of(own), all == null ? null : AEItemKey.of(all));
+    }
+
+    private static boolean ownMark(AggregatePatternSelectionMenu menu, String patternId) {
+        return menu.tileState(entryIndex(menu, patternId)).ownIngredients();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void recipeWindowListsTheIngredients(GameTestHelper helper) {
+        List<AggregateInputSlot> many = new ArrayList<>();
+        BuiltInRegistries.ITEM.stream()
+                .filter(item -> item != Items.AIR && item != Items.BARREL
+                        && !new ItemStack(item).is(ItemTags.PLANKS))
+                .limit(IngredientRow.MAX_ROWS + 1)
+                .forEach(item -> many.add(AggregateInputSlot.exact(stack(item, 1))));
+        many.add(new AggregateInputSlot(
+                List.of(stack(Items.OAK_PLANKS, 1), stack(Items.BIRCH_PLANKS, 1)), Optional.empty()));
+        ItemStack aggregate = rulesMenuAggregate(helper, "window_rows_machine", pistonRecipe("window-piston"),
+                new AggregateRecipe("window-many", new ResourceLocation("aeallpattern", "window_many"),
+                        AggregatePatternKind.PROCESSING,
+                        many.stream().map(AggregateInputSlot::primary).toList(), many,
+                        List.of(stack(Items.BARREL, 1)), 1));
+        var player = filterMenuPlayer(helper, aggregate);
+        Set<AEItemKey> planks = helper.getLevel().registryAccess()
+                .registryOrThrow(net.minecraft.core.registries.Registries.ITEM)
+                .getTag(ItemTags.PLANKS).orElseThrow().stream()
+                .map(holder -> AEItemKey.of(holder.value()))
+                .collect(java.util.stream.Collectors.toSet());
+        withPreference(List.of("minecraft"), () -> {
+            var menu = filterSelectionMenu(player, aggregate, helper);
+            List<IngredientRow> rows = menu.ingredientRows("window-piston");
+            assertValueEqual(helper, rows.size(), 2, "slots of one ingredient did not form one row");
+            IngredientRow wood = rows.get(0);
+            assertValueEqual(helper, wood.slot(), 0, "wrong first slot of the planks");
+            assertValueEqual(helper, wood.automatic(), stack(Items.OAK_PLANKS, 3), "wrong automatic planks");
+            assertValueEqual(helper, wood.candidates().get(0), AEItemKey.of(Items.OAK_PLANKS),
+                    "the leading planks are not offered first");
+            assertValueEqual(helper, Set.copyOf(wood.candidates()), planks, "not all planks are offered");
+            helper.assertTrue(wood.recipeChoice() == null && wood.patternChoice() == null,
+                    "a pattern without choices reports one");
+            assertValueEqual(helper, rows.get(1).slot(), 3, "wrong slot of the redstone");
+            assertValueEqual(helper, rows.get(1).automatic(), stack(Items.REDSTONE, 1), "wrong redstone row");
+            helper.assertFalse(rows.get(1).choosable(), "redstone has nothing to choose");
+
+            List<IngredientRow> cut = menu.ingredientRows("window-many");
+            assertValueEqual(helper, cut.size(), IngredientRow.MAX_ROWS, "too many rows were not cut");
+            assertValueEqual(helper, cut.get(0).slot(), IngredientRow.MAX_ROWS + 1,
+                    "the choosable row did not come first");
+            assertValueEqual(helper, cut.get(1).slot(), 0, "the other rows lost their order");
+            helper.assertTrue(menu.ingredientRows("window-unknown").isEmpty(), "an unknown recipe has rows");
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void ingredientRowsSurviveTheNetwork(GameTestHelper helper) {
+        UUID requestId = UUID.randomUUID();
+        List<AEItemKey> items = BuiltInRegistries.ITEM.stream()
+                .filter(item -> item != Items.AIR).limit(1024).map(item -> AEItemKey.of(item)).toList();
+        assertValueEqual(helper, items.size(), 1024, "the test needs 1,024 items");
+        var fluid = new AggregateIngredientRowPayload(requestId, 0, 2, new IngredientRow(
+                0, stack(AEFluidKey.of(Fluids.WATER), 1000), List.of(), null, null));
+        var large = new AggregateIngredientRowPayload(requestId, 1, 2, new IngredientRow(
+                2, stack(Items.OAK_PLANKS, 3), items, items.get(1), items.get(2)));
+        var unknown = new AggregateIngredientRowPayload(requestId, 0, 0, null);
+        for (var payload : List.of(fluid, large, unknown)) {
+            var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+            AggregateIngredientRowPayload.STREAM_CODEC.encode(buffer, payload);
+            helper.assertTrue(buffer.readableBytes() < 32 * 1024,
+                    "the row packet is too large: " + buffer.readableBytes());
+            assertValueEqual(helper, AggregateIngredientRowPayload.STREAM_CODEC.decode(buffer), payload,
+                    "the row changed on the way");
+            buffer.release();
+        }
+
+        var player = helper.makeMockPlayer();
+        var menu = new AggregatePatternSelectionMenu(
+                1, player.getInventory(), null, List.of(), AggregatePatternRules.EMPTY);
+        menu.receiveIngredient(requestId, 1, 2, large.row());
+        helper.assertTrue(menu.ingredients(requestId) == null, "rows were complete with one missing");
+        menu.receiveIngredient(requestId, 0, 2, fluid.row());
+        assertValueEqual(helper, menu.ingredients(requestId), List.of(fluid.row(), large.row()),
+                "the rows are not in order");
+        helper.assertTrue(menu.ingredients(UUID.randomUUID()) == null, "another request has rows");
+        UUID next = UUID.randomUUID();
+        menu.receiveIngredient(next, 0, 0, null);
+        assertValueEqual(helper, menu.ingredients(next), List.of(), "the empty answer is not complete");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void choosingInTheMenuChangesTileAndPattern(GameTestHelper helper) {
+        ItemStack aggregate = rulesMenuAggregate(helper, "menu_choice_machine", pistonRecipe("menu-choice"));
+        var player = filterMenuPlayer(helper, aggregate);
+        withPreference(List.of("minecraft"), () -> {
+            var menu = filterSelectionMenu(player, aggregate, helper);
+            menu.applySearch(player, "", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
+            menu.setIngredients(player, "menu-choice", List.of(change(0, Items.BIRCH_PLANKS, null)));
+            assertValueEqual(helper, menu.entries().get(0).inputs().get(0).what(),
+                    AEItemKey.of(Items.BIRCH_PLANKS), "the tile does not lead with the choice");
+            helper.assertTrue(ownMark(menu, "menu-choice"), "the tile has no mark");
+            assertValueEqual(helper, leadingInput(helper, onlyChild(helper, aggregate), 3),
+                    AEItemKey.of(Items.BIRCH_PLANKS), "the held pattern does not use the choice");
+            IngredientRow row = menu.ingredientRows("menu-choice").get(0);
+            assertValueEqual(helper, row.source(), IngredientRow.Source.RECIPE, "wrong source of the row");
+            assertValueEqual(helper, row.shown(), AEItemKey.of(Items.BIRCH_PLANKS), "wrong item of the row");
+            assertValueEqual(helper, row.automatic().what(), AEItemKey.of(Items.OAK_PLANKS),
+                    "the choice changed the automatic item");
+
+            // An item with another choice for the same ingredient replaces the earlier one.
+            menu.setIngredients(player, "menu-choice", List.of(change(0, Items.SPRUCE_PLANKS, null)));
+            assertValueEqual(helper, ModDataComponents.getAggregatePatternRules(aggregate)
+                    .ingredients().forRecipe("menu-choice"), List.of(AEItemKey.of(Items.SPRUCE_PLANKS)),
+                    "the old pick was not replaced");
+
+            menu.setIngredients(player, "menu-choice", List.of(change(0, null, null)));
+            helper.assertFalse(ownMark(menu, "menu-choice"), "the mark stayed after clearing");
+            helper.assertFalse(ModDataComponents.hasAggregatePatternRules(aggregate),
+                    "clearing left rules on the item");
+
+            chooseIngredients(aggregate, forRecipe("menu-choice", Items.STONE));
+            var stale = filterSelectionMenu(player, aggregate, helper);
+            stale.applySearch(player, "", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
+            helper.assertFalse(ownMark(stale, "menu-choice"), "a pick the recipe rejects marks the tile");
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void choosingForTheWholePatternReachesOtherRecipes(GameTestHelper helper) {
+        ItemStack aggregate = rulesMenuAggregate(helper, "menu_everywhere_machine",
+                pistonRecipe("menu-all-piston"), barrelTagRecipe("menu-all-barrel"));
+        var player = filterMenuPlayer(helper, aggregate);
+        withPreference(List.of("minecraft"), () -> {
+            var menu = filterSelectionMenu(player, aggregate, helper);
+            menu.applySearch(player, "", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
+            menu.setIngredients(player, "menu-all-piston", List.of(change(0, null, Items.BIRCH_PLANKS)));
+            IngredientRow planks = menu.ingredientRows("menu-all-barrel").get(0);
+            assertValueEqual(helper, planks.source(), IngredientRow.Source.PATTERN, "the choice did not reach");
+            assertValueEqual(helper, planks.shown(), AEItemKey.of(Items.BIRCH_PLANKS), "wrong item");
+            helper.assertFalse(ownMark(menu, "menu-all-barrel") || ownMark(menu, "menu-all-piston"),
+                    "a choice of the pattern marks tiles");
+
+            menu.setIngredients(player, "menu-all-barrel", List.of(change(1, null, Items.SPRUCE_SLAB)));
+            // The planks of the pattern are unchanged here, so they must not move ahead of the slab.
+            menu.setIngredients(player, "menu-all-barrel",
+                    List.of(change(0, Items.OAK_PLANKS, Items.BIRCH_PLANKS)));
+            assertValueEqual(helper, ModDataComponents.getAggregatePatternRules(aggregate).ingredients().everywhere(),
+                    List.of(AEItemKey.of(Items.SPRUCE_SLAB), AEItemKey.of(Items.BIRCH_PLANKS)),
+                    "an unchanged choice of the pattern was written again");
+            menu.setIngredients(player, "menu-all-barrel", List.of(change(0, null, null)));
+            assertValueEqual(helper, ModDataComponents.getAggregatePatternRules(aggregate).ingredients(),
+                    new IngredientChoices(List.of(AEItemKey.of(Items.SPRUCE_SLAB)), Map.of()),
+                    "clearing for the pattern left a choice of the ingredient");
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void invalidIngredientChangesAreIgnored(GameTestHelper helper) {
+        AggregateInputSlot planks = new AggregateInputSlot(
+                List.of(stack(Items.ACACIA_PLANKS, 3)), Optional.of(ItemTags.PLANKS.location()));
+        // Its product is one of the planks, so that item must never be its own ingredient.
+        ItemStack aggregate = rulesMenuAggregate(helper, "menu_invalid_machine", new AggregateRecipe(
+                "menu-invalid", new ResourceLocation("aeallpattern", "menu_invalid"),
+                AggregatePatternKind.PROCESSING, List.of(planks.primary()), List.of(planks),
+                List.of(stack(Items.SPRUCE_PLANKS, 1)), 1));
+        var player = filterMenuPlayer(helper, aggregate);
+        withPreference(List.of("minecraft"), () -> {
+            var menu = filterSelectionMenu(player, aggregate, helper);
+            var before = aggregate.save(new net.minecraft.nbt.CompoundTag());
+            menu.setIngredients(player, "menu-invalid", List.of(
+                    change(0, Items.STONE, null), change(0, null, Items.STONE),
+                    change(0, Items.SPRUCE_PLANKS, null), change(0, Items.BIRCH_PLANKS, Items.STONE),
+                    change(99, Items.BIRCH_PLANKS, null)));
+            menu.setIngredients(player, "menu-unknown", List.of(change(0, Items.BIRCH_PLANKS, null)));
+            assertValueEqual(helper, aggregate.save(new net.minecraft.nbt.CompoundTag()), before,
+                    "an invalid change reached the item");
+            menu.setIngredients(player, "menu-invalid", List.of(
+                    change(99, Items.BIRCH_PLANKS, null), change(0, Items.BIRCH_PLANKS, null)));
+            assertValueEqual(helper, ModDataComponents.getAggregatePatternRules(aggregate).ingredients(),
+                    forRecipe("menu-invalid", Items.BIRCH_PLANKS),
+                    "the valid change next to an invalid one is missing");
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void aRescanKeepsTheOpenMenuUsable(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var library = AggregatePatternLibrary.get(server);
+        ResourceLocation catalyst = new ResourceLocation("aeallpattern", "menu_rescan_machine");
+        String machine = "block.aeallpattern.menu_rescan_machine";
+        AggregatePatternRef ref = library.put(server, catalyst, machine, List.of(
+                libraryRefreshRecipe("rescan-keep", Items.IRON_INGOT),
+                libraryRefreshRecipe("rescan-lose", Items.GOLD_INGOT)));
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+        ModDataComponents.setAggregatePatternRules(aggregate,
+                AggregatePatternRules.EMPTY.withManual("rescan-lose", ManualState.FORCED_OFF));
+        var player = filterMenuPlayer(helper, aggregate);
+        var menu = filterSelectionMenu(player, aggregate, helper);
+        menu.applySearch(player, "", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
+
+        library.replace(server, ref.libraryId(), catalyst, machine,
+                List.of(libraryRefreshRecipe("rescan-keep", Items.IRON_INGOT)));
+        AggregatePatternExpander.clearCaches();
+        AggregatePatternExpander.expand(aggregate, helper.getLevel());
+
+        menu.clickTile(player, entryIndex(menu, "rescan-keep"));
+        var stored = ModDataComponents.getAggregatePatternRules(aggregate);
+        helper.assertTrue(stored != null && stored.manual().equals(Map.of("rescan-keep", false)),
+                "the click after the rescan was lost: " + stored);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void aMenuWithoutItsPatternChangesNothing(GameTestHelper helper) {
+        ItemStack first = rulesMenuAggregate(helper, "menu_swap_machine", pistonRecipe("menu-swap"));
+        ItemStack otherCatalog = rulesMenuAggregate(helper, "menu_swap_other_machine", pistonRecipe("menu-swap"));
+        ItemStack ownRules = first.copy();
+        ModDataComponents.setAggregatePatternRules(ownRules,
+                AggregatePatternRules.EMPTY.withManual("menu-swap", ManualState.FORCED_OFF));
+        withPreference(List.of("minecraft"), () -> {
+            for (ItemStack swapped : List.of(otherCatalog, ownRules)) {
+                ItemStack opened = first.copy();
+                var player = filterMenuPlayer(helper, opened);
+                var menu = filterSelectionMenu(player, opened, helper);
+                menu.applySearch(player, "", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
+                player.setItemInHand(InteractionHand.MAIN_HAND, swapped);
+                var before = swapped.save(new net.minecraft.nbt.CompoundTag());
+
+                menu.setIngredients(player, "menu-swap", List.of(change(0, Items.BIRCH_PLANKS, null)));
+                assertValueEqual(helper, swapped.save(new net.minecraft.nbt.CompoundTag()), before,
+                        "a choice reached the other pattern");
+                menu.clickTile(player, 0);
+                assertValueEqual(helper, swapped.save(new net.minecraft.nbt.CompoundTag()), before,
+                        "a tile click reached the other pattern");
+                menu.clickMenuButton(player, AggregatePatternSelectionMenu.optionButtonId(
+                        AggregatePatternConfigMenu.TOGGLE_REMOVE_INPUT_FLUIDS));
+                assertValueEqual(helper, swapped.save(new net.minecraft.nbt.CompoundTag()), before,
+                        "an option reached the other pattern");
+            }
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void searchPagesCarryTheIngredientMark(GameTestHelper helper) {
+        List<AggregatePatternSelectionMenu.Entry> entries = List.of(
+                new AggregatePatternSelectionMenu.Entry(
+                        "mark-own", List.of(stack(Items.STONE, 1)), List.of(stack(Items.STONE_SLAB, 2))),
+                new AggregatePatternSelectionMenu.Entry(
+                        "mark-none", List.of(stack(Items.STONE, 1)), List.of(stack(Items.STONE_BUTTON, 1))));
+        List<AggregatePatternSelectionMenu.TileState> states = List.of(
+                AggregatePatternSelectionMenu.TileState.of(
+                        false, ManualState.FORCED_OFF, -1, OptionOverrides.NONE, -1, true),
+                AggregatePatternSelectionMenu.TileState.of(
+                        true, ManualState.FOLLOW, -1, OptionOverrides.NONE, -1, false));
+        helper.assertTrue(states.get(0).clicked().ownIngredients(), "a click removed the mark");
+        var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        AggregateSearchResultPayload.STREAM_CODEC.encode(buffer, new AggregateSearchResultPayload(
+                UUID.randomUUID(), 0, 1, 0, 1, 2, 1, entries, states));
+        assertValueEqual(helper, AggregateSearchResultPayload.STREAM_CODEC.decode(buffer).tileStates(), states,
+                "the tile states changed on the way");
+        buffer.release();
         helper.succeed();
     }
 
