@@ -99,6 +99,56 @@ class PreferredRecipesTest {
     }
 
     @Test
+    void anInputThatTheRecipeReturnsIsNotSwapped() {
+        // The stored outputs belong to the stored candidate: another tool would not come back as this one.
+        AggregateInputSlot byTag = new AggregateInputSlot(
+                List.of(stack(Items.DIAMOND_PICKAXE, 1)), Optional.of(new ResourceLocation("forge", "tools")));
+        AggregateInputSlot byList = new AggregateInputSlot(
+                List.of(stack(Items.DIAMOND_PICKAXE, 1), stack(Items.IRON_PICKAXE, 1)), Optional.empty());
+        for (AggregateInputSlot slot : List.of(byTag, byList)) {
+            AggregateRecipe stored = new AggregateRecipe(
+                    "returned", new ResourceLocation("aeallpattern", "returned"), AggregatePatternKind.PROCESSING,
+                    List.of(slot.primary()), List.of(slot),
+                    List.of(stack(Items.CHEST, 1), stack(Items.DIAMOND_PICKAXE, 1)), 0, 1, false);
+            assertSame(stored, PreferredRecipes.view(List.of(stored),
+                    IngredientPreference.of(List.of("minecraft:iron_pickaxe")),
+                    tag -> List.of(Items.DIAMOND_PICKAXE, Items.IRON_PICKAXE)).get(0));
+        }
+    }
+
+    @Test
+    void onlyMachineRecipesKeepAReturnedInput() {
+        // Vanilla recipe kinds compute their result from the inputs, so any candidate is right there.
+        AggregateInputSlot slot = new AggregateInputSlot(
+                List.of(stack(Items.BLACK_STAINED_GLASS, 1)), Optional.of(GLASS_TAG));
+        AggregateRecipe stored = new AggregateRecipe(
+                "cut", new ResourceLocation("aeallpattern", "cut"), AggregatePatternKind.STONECUTTING,
+                List.of(slot.primary()), List.of(slot), List.of(stack(Items.BLACK_STAINED_GLASS, 1)), 0, 1, false);
+        assertEquals(List.of(stack(Items.GLASS, 1)), PreferredRecipes.view(List.of(stored), VANILLA,
+                tag -> List.of(Items.GLASS, Items.BLACK_STAINED_GLASS)).get(0).inputs());
+    }
+
+    @Test
+    void theProductOfARecipeDoesNotBecomeItsInput() {
+        // "Any glass to plain glass" must not turn into "plain glass to plain glass".
+        AggregateInputSlot byTag = new AggregateInputSlot(
+                List.of(stack(Items.BLACK_STAINED_GLASS, 1)), Optional.of(GLASS_TAG));
+        AggregateInputSlot byList = new AggregateInputSlot(
+                List.of(stack(Items.BLACK_STAINED_GLASS, 1), stack(Items.GLASS, 1),
+                        stack(Items.WHITE_STAINED_GLASS, 1)), Optional.empty());
+        IngredientPreference plainThenWhite =
+                IngredientPreference.of(List.of("minecraft:glass", "minecraft:white_stained_glass"));
+        for (AggregateInputSlot slot : List.of(byTag, byList)) {
+            AggregateRecipe stored = new AggregateRecipe(
+                    "product", new ResourceLocation("aeallpattern", "product"), AggregatePatternKind.PROCESSING,
+                    List.of(slot.primary()), List.of(slot), List.of(stack(Items.GLASS, 1)), 0, 1, false);
+            AggregateRecipe seen = PreferredRecipes.view(List.of(stored), plainThenWhite,
+                    tag -> List.of(Items.GLASS, Items.WHITE_STAINED_GLASS, Items.BLACK_STAINED_GLASS)).get(0);
+            assertEquals(List.of(stack(Items.WHITE_STAINED_GLASS, 1)), seen.inputs());
+        }
+    }
+
+    @Test
     void eachTagIsLookedUpOnce() {
         List<ResourceLocation> lookups = new ArrayList<>();
         AggregateInputSlot slot = new AggregateInputSlot(

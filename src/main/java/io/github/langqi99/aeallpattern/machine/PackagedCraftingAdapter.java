@@ -186,7 +186,7 @@ final class PackagedCraftingAdapter implements MachineAdapter {
         ResourceLocation machineId = AGGREGATE_CATALYST_ALIASES.getOrDefault(ref.catalystId(), ref.catalystId());
         Spec spec = MACHINES.get(machineId);
         List<AggregateRecipe> recipes = AggregatePatternLibrary.get(level.getServer())
-                .recipes(level.getServer(), ref.libraryId()).orElse(List.of());
+                .preferredRecipes(level.getServer(), ref.libraryId()).orElse(List.of());
         AggregatePatternOptions savedOptions = ModDataComponents.getAggregatePatternOptions(aggregate);
         AggregatePatternOptions options = savedOptions == null ? AggregatePatternOptions.DEFAULT : savedOptions;
         List<Object> result = new ArrayList<>(recipes.size());

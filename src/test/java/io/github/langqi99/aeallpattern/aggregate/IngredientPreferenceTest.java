@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
@@ -56,6 +57,19 @@ class IngredientPreferenceTest {
         assertFalse(IngredientPreference.isValidEntry(":glass"));
         assertFalse(IngredientPreference.isValidEntry("minecraft:"));
         assertFalse(IngredientPreference.isValidEntry(7));
+    }
+
+    @Test
+    void leadingSkipsExcludedAndUnlistedCandidates() {
+        IngredientPreference preference = IngredientPreference.of(List.of("ae2", "minecraft"));
+        assertEquals(Optional.of("ae2:quartz_glass"),
+                preference.leading(GLASS, ResourceLocation::new, id -> false));
+        assertEquals(Optional.of("minecraft:glass"),
+                preference.leading(GLASS, ResourceLocation::new, id -> id.getNamespace().equals("ae2")));
+        assertEquals(Optional.empty(), IngredientPreference.of(List.of("mekanism"))
+                .leading(GLASS, ResourceLocation::new, id -> false));
+        assertEquals(Optional.empty(), IngredientPreference.of(List.of())
+                .leading(GLASS, ResourceLocation::new, id -> false));
     }
 
     @Test

@@ -180,7 +180,7 @@ public final class AggregatePatternExpander {
         }
         MinecraftServer server = serverLevel.getServer();
         List<AggregateRecipe> recipes = AggregatePatternLibrary.get(server)
-                .recipes(server, ref.libraryId()).orElse(List.of());
+                .preferredRecipes(server, ref.libraryId()).orElse(List.of());
         AggregatePatternOptions savedOptions =
                 ModDataComponents.getAggregatePatternOptions(aggregateStack);
         AggregatePatternOptions options = savedOptions == null ? AggregatePatternOptions.DEFAULT : savedOptions;
@@ -835,7 +835,9 @@ public final class AggregatePatternExpander {
             return ItemStack.EMPTY;
         }
         CraftingRecipe recipe = found.orElseThrow();
-        ItemStack[] grid = recipe.getIngredients().isEmpty() ? storedGrid : craftingGrid(recipe);
+        ItemStack[] grid = recipe.getIngredients().isEmpty()
+                ? storedGrid
+                : craftingGrid(recipe, aggregate.outputs().get(0).what().getId());
         if (Arrays.stream(grid).allMatch(ItemStack::isEmpty)) {
             return ItemStack.EMPTY;
         }
@@ -905,7 +907,7 @@ public final class AggregatePatternExpander {
                 options.allowItemSubstitutions());
     }
 
-    private static ItemStack[] craftingGrid(CraftingRecipe recipe) {
+    private static ItemStack[] craftingGrid(CraftingRecipe recipe, ResourceLocation product) {
         ItemStack[] grid = new ItemStack[9];
         Arrays.fill(grid, ItemStack.EMPTY);
         List<Ingredient> ingredients = recipe.getIngredients();
@@ -916,13 +918,13 @@ public final class AggregatePatternExpander {
                 for (int column = 0; column < width; column++) {
                     int ingredientIndex = row * width + column;
                     if (ingredientIndex < ingredients.size()) {
-                        grid[row * 3 + column] = chooseItem(ingredients.get(ingredientIndex));
+                        grid[row * 3 + column] = chooseItem(ingredients.get(ingredientIndex), product);
                     }
                 }
             }
         } else {
             for (int index = 0; index < Math.min(grid.length, ingredients.size()); index++) {
-                grid[index] = chooseItem(ingredients.get(index));
+                grid[index] = chooseItem(ingredients.get(index), product);
             }
         }
         return grid;
@@ -942,10 +944,14 @@ public final class AggregatePatternExpander {
         return grid;
     }
 
-    private static ItemStack chooseItem(Ingredient ingredient) {
-        return Arrays.stream(ingredient.getItems())
+    /** Same choice as the catalog view: the best listed item that is not the product, else the first id. */
+    private static ItemStack chooseItem(Ingredient ingredient, ResourceLocation product) {
+        List<ItemStack> candidates = Arrays.stream(ingredient.getItems())
                 .filter(stack -> !stack.isEmpty())
-                .min(Comparator.comparing(AggregatePatternExpander::itemIdentity))
+                .toList();
+        return IngredientPreference.current()
+                .leading(candidates, stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()), product::equals)
+                .or(() -> candidates.stream().min(Comparator.comparing(AggregatePatternExpander::itemIdentity)))
                 .map(stack -> stack.copyWithCount(1))
                 .orElse(ItemStack.EMPTY);
     }

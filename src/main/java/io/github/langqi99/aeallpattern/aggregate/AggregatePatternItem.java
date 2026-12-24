@@ -44,7 +44,7 @@ public final class AggregatePatternItem extends Item {
             return;
         }
         List<AggregateRecipe> recipes = AggregatePatternLibrary.get(player.server)
-                .recipes(player.server, ref.libraryId())
+                .preferredRecipes(player.server, ref.libraryId())
                 .orElseGet(List::of);
         List<String> currentIds = recipes.stream().map(AggregateRecipe::patternId).toList();
         // Loading migrates the legacy selection key into the rules key.

@@ -8,7 +8,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
@@ -86,6 +88,25 @@ public final class IngredientPreference {
     /** True if an entry names this id or its mod. */
     public boolean prefers(ResourceLocation id) {
         return rank(id) != Integer.MAX_VALUE;
+    }
+
+    /** The best listed candidate that is not {@code excluded}; empty when no entry matches one. */
+    public <T> Optional<T> leading(
+            Collection<T> declared,
+            Function<? super T, ResourceLocation> id,
+            Predicate<ResourceLocation> excluded) {
+        T best = null;
+        int bestRank = Integer.MAX_VALUE;
+        for (T candidate : declared) {
+            ResourceLocation candidateId = id.apply(candidate);
+            int rank = rank(candidateId);
+            // Strictly smaller, so the first declared candidate of a rank wins.
+            if (rank < bestRank && !excluded.test(candidateId)) {
+                best = candidate;
+                bestRank = rank;
+            }
+        }
+        return Optional.ofNullable(best);
     }
 
     /**

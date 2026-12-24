@@ -85,6 +85,10 @@ unchanged, and recipes without a better candidate are the same objects as before
 - A slot with a tag asks the current datapack for the members of the tag and keeps the tag.
 - A slot with a plain list of alternatives reorders the list.
 - A slot where no candidate matches the list stays as it is.
+- The product of a recipe never becomes its own preferred input: "any glass to plain glass" leads with
+  the next listed glass.
+- A machine recipe that returns the stored candidate, such as a tool or a mold, keeps it. Its outputs
+  were recorded for that candidate and would be wrong for another one.
 
 The view is cached per catalog. It is rebuilt when the recipe generation or the content hash changes.
 
@@ -95,7 +99,8 @@ startup rescan keep using the stored recipes.
 Two places choose from live recipe data instead of the catalog and use the preference directly:
 `AggregatePatternExpander.chooseItem` for crafting grids, and `AggregateInputSlot.resolve` for tag
 members. In `resolve`, the preference is applied before the tag limit, so a preferred item can no longer
-be cut off in a very large tag.
+be cut off in a very large tag. The leading candidate of the slot stays first, so the catalog view alone
+decides.
 
 ### Config
 
