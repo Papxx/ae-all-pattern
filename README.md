@@ -50,7 +50,7 @@ Right-click the Linker for its settings: Blocking mode, Smart batching, Auto-ret
 
 Each Aggregate Pattern keeps its own settings. The AE-style management screen searches outputs by default. Choose Inputs, Outputs, or All to control the search scope and publish only the recipes you want. Bulk selection follows the current search scope across every page. Large catalogs use server-backed pages of 1,024 recipes by default, without limiting search or bulk selection to the current page.
 
-Recipe checkboxes are stored on the physical item as recipe IDs only. The item automatically keeps whichever list is shorter—enabled recipes or disabled recipes. After a catalog refresh, removed IDs are discarded; newly added recipes follow the previous majority default and the surviving choices keep their meaning.
+Your choices are stored on the physical item as recipe IDs. Clicking a tile pins that recipe on or off; unpinned recipes follow the pattern's rules, and recipes without a matching rule are published. After a catalog refresh, removed IDs are discarded and new recipes follow the rules. Patterns from older versions keep their selection: it is carried over into pins the first time the pattern is loaded.
 
 | Setting | Effect | Default |
 | --- | --- | :---: |
@@ -59,10 +59,18 @@ Recipe checkboxes are stored on the physical item as recipe IDs only. The item a
 | Skip durability-consuming recipes | Excludes recipes that damage an input tool; returned containers and unchanged catalysts remain valid | On |
 | Split identical items | Expands an amount of `n` into `n` independent input slots of one item each | Off |
 | Ignore output NBT/components | Matches the base output item during AE planning | On |
+| Ignore input NBT | Processing item inputs accept the same item regardless of NBT/components; the machine still has to accept it | Off |
 | Remove processing catalysts | Removes inputs identified as reusable processing catalysts | Off |
 | Item/fluid substitution | Uses AE2's native ingredient and contained-fluid substitution rules | On |
 | Remove fluids or chemicals | Independently removes fluid/chemical inputs or outputs from processing patterns | Off |
 | Swap first/last inputs | Reverses the first and last processing inputs for order-sensitive subnet setups | Off |
+
+**Rules tab.** A rule combines a search query, a scope (Outputs, Inputs or All) and an action. *Exclude* keeps matching recipes out of the pattern; *Set options* gives matching recipes their own values for the switches above. Each pattern holds up to 32 rules, and every rule shows how many recipes it matches.
+
+- Queries use the search syntax: `@mod`, `$tag` (with `*` as a wildcard, for example `$*/copper`), `=id`, `!` to negate. Several words must all match.
+- **Search → Rule** on the recipes tab turns the current search into a rule. Right-click a tile to set options for that recipe alone.
+- A manual pin beats an exclude rule. For options, the recipe's own value beats the last matching rule, which beats the pattern setting.
+- **Reset manual** removes the pins, including those carried over from an older version.
 
 Recipe set rules (all off by default, per pattern, also on the selection screen's settings page):
 
@@ -72,7 +80,7 @@ Recipe set rules (all off by default, per pattern, also on the selection screen'
 | Merge duplicate recipes | Merges recipes with identical inputs/outputs but different IDs, keeping the smallest recipe ID | Off |
 | Skip recipes with hidden items | Skips recipes whose output is hidden in JEI or whose whole input slot is hidden; only for patterns created from a JEI scan | Off |
 
-The rules apply after your selection and the per-recipe switches, every time the pattern is expanded, so they survive recipe reloads. Longer cycles (3+ recipes) are only counted, not removed. A status line in the settings shows the removed counts; excluded tiles on the selection screen are dimmed with a tooltip naming the rule. Pattern Linker and packaged-machine bindings do not apply these rules yet.
+Recipe set rules apply after your selection, the rules tab and the per-recipe switches, every time the pattern is expanded, so they survive recipe reloads. Longer cycles (3+ recipes) are only counted, not removed. A status line in the settings shows the removed counts; excluded tiles on the selection screen are dimmed with a tooltip naming the rule. Pattern Linker and packaged-machine bindings do not apply these rules yet.
 
 ### Dynamic routing
 
@@ -158,7 +166,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 
 每张聚合样板独立保存自己的设置。AE 风格的管理界面默认搜索产物，可切换“原料”“产物”或“全部”，并只发布玩家真正需要的配方。全选和取消全选会遵循当前搜索范围，作用于所有分页中的匹配配方。大型目录默认按每页 1024 个样板由服务端分页加载，但搜索和批量选择仍作用于完整目录。
 
-配方勾选状态只在实体物品中保存配方 ID，并自动在“已启用列表”和“已禁用列表”中选择较短的一边。目录刷新后，已删除的 ID 会被清理，新增配方按原有的多数默认状态处理，其余勾选语义保持不变。
+勾选结果以配方 ID 的形式保存在实体物品中。点击卡片会把该配方固定为开启或关闭；未固定的配方遵循样板的规则，没有匹配规则的配方会被发布。目录刷新后，已删除的 ID 会被清理，新增配方遵循规则。旧版本的样板会保留原有勾选：首次加载时自动转换为固定状态。
 
 | 选项 | 作用 | 默认 |
 | --- | --- | :---: |
@@ -167,10 +175,18 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 | 不编码耐久消耗配方 | 输入工具每次执行都会损失耐久时跳过；返还容器和不消耗的催化剂不受影响 | 开启 |
 | 分裂同种物品 | 数量为 `n` 的同类输入展开成 `n` 个数量为 1 的独立输入槽 | 关闭 |
 | 忽略产物 NBT/组件 | AE 规划时只匹配产物的基础物品类型 | 开启 |
+| 忽略输入 NBT | 处理样板的物品输入接受任意 NBT/组件的同种物品；机器本身仍须接受该物品 | 关闭 |
 | 移除处理配方催化剂 | 从处理样板输入中移除识别为可重复使用的催化剂 | 关闭 |
 | 物品/流体替换 | 使用 AE2 原生原料替换与容器流体替换 | 开启 |
 | 删除流体或化学品 | 分别删除处理样板的流体/化学品输入或输出 | 关闭 |
 | 输入材料首尾互换 | 交换处理样板的第一个和最后一个输入，适配重视输入顺序的子网机器 | 关闭 |
+
+**规则页。** 一条规则由搜索条件、范围（产物、原料或全部）和动作组成。“排除”使匹配的配方不进入样板；“设置选项”为匹配的配方单独设定上表中的开关。每张样板最多 32 条规则，每条规则都会显示命中的配方数量。
+
+- 条件使用搜索语法：`@模组`、`$标签`（可用 `*` 通配，例如 `$*/copper`）、`=ID`、`!` 取反；多个词必须同时匹配。
+- 配方页的**搜索 → 规则**按钮把当前搜索变成规则。右击卡片可单独设置该配方的选项。
+- 手动固定优先于排除规则。选项的优先级为：配方自身的值 > 最后一条匹配的规则 > 样板设置。
+- **重置手动**会清除所有固定状态，包括从旧版本转换来的固定。
 
 配方集规则（默认全部关闭，按样板设置，选择界面的设置页同样可用）：
 
@@ -180,7 +196,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 | 合并重复配方 | 合并输入输出完全相同但 ID 不同的配方，保留配方 ID 最小的一个 | 关闭 |
 | 跳过含隐藏物品的配方 | 跳过产物在 JEI 中被隐藏或整个输入槽被隐藏的配方；仅适用于 JEI 扫描生成的样板 | 关闭 |
 
-规则在玩家勾选和各配方开关之后生效，每次展开样板时重新应用，配方重载后依然有效。三个及以上配方构成的更长循环只统计、不移除。设置页状态行显示被移除的数量；选择界面中被排除的配方会变暗，提示文字形如“被规则排除：重复配方”。样板连接器与封装机器绑定路径暂未应用这些规则。
+配方集规则在玩家勾选、规则页和各配方开关之后生效，每次展开样板时重新应用，配方重载后依然有效。三个及以上配方构成的更长循环只统计、不移除。设置页状态行显示被移除的数量；选择界面中被排除的配方会变暗，提示文字形如“被规则排除：重复配方”。样板连接器与封装机器绑定路径暂未应用这些规则。
 
 ### 动态配方路由
 
@@ -203,7 +219,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 
 | 组件 | 支持情况 |
 | --- | --- |
-| AE 全样板 | 0.2.8-beta.1 |
+| AE 全样板 | 0.2.10-beta.1 |
 | Minecraft | 1.20.1 |
 | 模组加载器 | Forge 47.1.25+（编译：47.4.20） |
 | Java | 17 |
@@ -228,6 +244,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 ## Development / 开发
 
 ```bash
+python tools/check_docs.py
 ./gradlew test
 ./gradlew runGameTestServer
 ./gradlew runClient

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Aggregate patterns: new **Rules** tab. A rule matches recipes by search query and either excludes them or gives them their own encoding options; right-clicking a tile sets options for that recipe alone. Manual pins beat rules, rules also cover recipes added by a later reload or pack update, and each pattern holds up to 32 rules. The existing selection of saved patterns is carried over into pins.
+- Aggregate search: `*` works as a wildcard in tags, for example `$*/copper`.
+- Fix a crash and missing recipes when a pattern reports an empty (`null`) input candidate. One such recipe stopped the provider from publishing every recipe after it (seen with AE2 and Advanced AE pattern providers, LangQi99/ae-all-pattern#52).
+- Network protocol 5 carries the rules. Update clients and servers together.
+- Documentation: refresh the support matrix, limitations, troubleshooting and roadmap, list every page in the documentation index, and check links and version tables in CI.
+
 ## 0.2.10-beta.1 - 2026-12-11
 
 - Aggregate patterns: three optional recipe set rules per pattern (all off by default): "Reversible recipes" (Off / Keep compressing / Drop both), "Merge duplicate recipes" (keeps the smallest recipe ID) and "Skip recipes with hidden items" (JEI scans only). They apply after the selection and per-recipe switches on every expansion, longer cycles (3+ recipes) are only counted, and the settings show a status line while the selection screen dims excluded recipes with a tooltip. Pattern Linker and packaged-machine bindings are not covered yet (LangQi99/ae-all-pattern#40, LangQi99/ae-all-pattern#39).

@@ -34,7 +34,7 @@ Use Java 17 and a Python environment containing `minecraft-launcher-lib==8.0`:
 ```sh
 ./gradlew check
 xvfb-run --auto-servernum python tools/production_client_smoke.py \
-  --jar build/libs/aeallpattern-1.20.1-forge-0.2.3-beta.2.jar \
+  --jar build/libs/aeallpattern-1.20.1-forge-<version>.jar \
   --directory /tmp/ae-production-test
 ```
 

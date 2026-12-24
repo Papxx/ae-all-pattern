@@ -12,6 +12,7 @@
 1. `RecipeManager -> SharedRecipeIndex`：世界生命周期弱引用或显式卸载清理。
 2. `Adapter + machine type -> RecipeCatalog`：不可变、按代数替换。
 3. `Binding -> immutable virtual pattern list`：由稳定指纹构建，在绑定或配方代数变化时替换。
+4. `AggregatePatternExpander`：每台服务器缓存已展开的聚合样板（默认 1024 张，`aggregateExpansionCacheEntries` 可调）与单条配方（最多 200,000 条）。键包含配方代数、目录哈希、选项和规则，因此任何一项变化都会得到新的展开结果。
 
 目录有 4096 硬上限、重建计数和明确失效条件。进程级缓存用 `RecipeManager` 弱键，值中不保存 Level、BlockEntity 或 Grid。
 
@@ -21,7 +22,8 @@
 - 数据包/KubeJS 真正重载时产生新代数。
 - 先在服务端建立新不可变目录，再原子替换，避免 AE 读取半成品。
 - 使用指纹 diff，仅在可见样板集合变化时通知 AE。
-- 0.1.0 同步重建目录；大型整合包可在后续版本增加分 tick 预热。
+- 链接器目录按需同步重建。
+- 聚合样板在冷缓存时跨 tick 展开：每 tick 最多 256 条配方或 2 毫秒，避免大型目录卡住服务端。
 
 ## 预算和保护
 
