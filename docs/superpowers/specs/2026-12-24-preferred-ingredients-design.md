@@ -27,23 +27,23 @@ The player wants generated patterns to use the ordinary item without fixing reci
 2. The default is `["minecraft"]`, so issue 53 is fixed without any setup.
 3. Between candidates with the same rank, the order of the recipe or tag decides. That gives plain glass
    and oak planks, because Forge and Minecraft list those first.
-4. An empty list gives exactly the behavior of today.
+4. An empty list gives the patterns of version 0.2.10.
 5. The selection screen, the search and the rules use the same leading item as the published pattern.
 6. A changed list takes effect without a restart and without generating patterns again.
 
 ## Non-goals
 
-- A preferred ingredient per rule or per recipe. It needs a new network message and an item picker, and
-  it can build on this work later (see [feature ideas](../../product/feature-ideas.md), M1).
+- A preferred ingredient per rule or per recipe. The [ingredient menu](2026-12-24-ingredient-menu-design.md)
+  builds on this work.
 - Forbidding candidates. With substitution on, the other tag members stay valid.
 - Pattern Linker bindings. They publish one pattern per ingredient variant, so there is no choice to make.
 - Changing how the Tianshu Router ranks candidates by stock.
 
 ## Constraints
 
-- **Stored catalogs are not rewritten.** Pattern ids are a hash over the scanned slots. Selections, pins
-  and rules refer to these ids, so the scanners stay untouched and the choice is made when a catalog is
-  read.
+- **Stored catalogs are not rewritten.** Selections, pins and rules refer to recipes by pattern id, and the
+  ids of JEI scans are a hash over the scanned slots. So the scanners stay untouched and the choice is made
+  when a catalog is read.
 - Works in the Project Infinity pack: no new dependency, no new mixin, no network change. Public method
   signatures of `AggregatePatternExpander` and `AggregatePatternLibrary.recipes` stay as they are.
 - A catalog can hold more than 13,000 recipes and is read on hot paths, such as slot checks. The choice
@@ -70,7 +70,7 @@ should these candidates be tried?
 - Candidates whose mod is listed come next, in the order of the list. Exact ids go first so that adding
   `minecraft:birch_planks` to the default list works, wherever the player puts it.
 - Candidates with the same rank keep the order of the recipe or tag.
-- Candidates that match nothing follow, in the order used today.
+- If the list names no candidate, the smallest registry id leads, as before. The screen shows it too.
 
 Upper case and surrounding spaces are accepted. Entries that are neither a valid mod id nor a valid
 registry id are ignored. An id of a mod that is not
@@ -84,7 +84,9 @@ unchanged, and recipes without a better candidate are the same objects as before
 
 - A slot with a tag asks the current datapack for the members of the tag and keeps the tag.
 - A slot with a plain list of alternatives reorders the list.
-- A slot where no candidate matches the list stays as it is.
+- If no candidate matches the list, a crafting slot and a tag slot lead with the smallest registry id. This
+  is the item the pattern always used; until now the screen could show another one. Lists of the other
+  recipe kinds keep the scanned order, which their patterns follow.
 - The product of a recipe never becomes its own preferred input: "any glass to plain glass" leads with
   the next listed glass.
 - A machine recipe that returns the stored candidate, such as a tool or a mold, keeps it. Its outputs
@@ -94,17 +96,21 @@ unchanged, and recipes without a better candidate are the same objects as before
 - Patterns that are rebuilt from the recipe (crafting table, table crafter packages) take the item the
   view shows. Old catalogs without stored alternatives let the preference decide directly.
 
-The view is cached per catalog. It is rebuilt when the recipe generation or the content hash changes.
+The view is cached per catalog. It is rebuilt when the catalog is replaced or when the recipe generation,
+the content hash or the list changes.
 
 These readers switch to the view: pattern expansion, opening the management screen, the screen's own
 catalog reads (tiles, search, rule counts), and the PackagedAuto adapter. The generator and the
 startup rescan keep using the stored recipes.
 
-Two places read live recipe data instead of the catalog: `AggregatePatternExpander.preferredItem` for
+Two places read live recipe data instead of the catalog: `AggregatePatternExpander.leadingItem` for
 crafting grids and table crafter packages, and `AggregateInputSlot.resolve` for tag members. Both follow
-the candidate that leads in the view. In `resolve`, the preference is applied before the tag limit, so a preferred item can no longer
-be cut off in a very large tag. The leading candidate of the slot stays first, so the catalog view alone
-decides.
+the candidate that leads in the view. In `resolve`, the preference is applied before the tag limit, so a
+preferred item can no longer be cut off in a very large tag.
+
+Forge 47.1.36 to 47.2.5 load tags in random order
+([Forge issue 9774](https://github.com/MinecraftForge/MinecraftForge/issues/9774)). On these versions the
+order of the item registry breaks ties instead of the order of the tag.
 
 ### Config
 
@@ -120,8 +126,8 @@ is set, the recipe generation goes up, and all providers are asked to publish ag
 
 - Selections, pins, rules and catalogs stay valid, because no id changes.
 - Patterns whose leading ingredient changes get a new definition. A crafting job that was already
-  running with such a pattern can lose its provider. The changelog must say: finish running jobs before
-  updating, or set the list to `[]`.
+  running with such a pattern can lose its provider. For machine recipes the order of the other tag members
+  counts too. The changelog must say: finish running jobs before updating.
 - A rule that searches inputs matches the leading ingredient, as today. If that changes, the rule may
   match other recipes than before. The live match count shows it.
 

@@ -75,5 +75,6 @@
 | 冷缓存展开与热点路径 | [设计](superpowers/specs/2026-12-11-cold-expansion-and-hot-paths-design.md) | [计划](superpowers/plans/2026-12-11-cold-expansion-and-hot-paths.md) |
 | 聚合样板规则页 | [设计](superpowers/specs/2026-12-15-aggregate-rules-tab-design.md) | [计划](superpowers/plans/2026-12-15-aggregate-rules-tab.md) |
 | 优先原料 | [设计](superpowers/specs/2026-12-24-preferred-ingredients-design.md) | [计划](superpowers/plans/2026-12-24-preferred-ingredients.md) |
+| 原料选择菜单 | [设计](superpowers/specs/2026-12-24-ingredient-menu-design.md) | [计划](superpowers/plans/2026-12-24-ingredient-menu.md) |
 
 另有一份任务说明：[空输入候选导致的崩溃](tasks/npe-fix-brief.md)（德文）。
