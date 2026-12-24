@@ -60,7 +60,8 @@ public final class AeAllPatternCommonConfig {
         INGREDIENT_PREFERENCE = builder
                 .comment("Which item leads when a recipe accepts several, for example any glass.",
                         "Entries are mod ids (minecraft) or item/fluid ids (minecraft:birch_planks). Exact ids beat mod ids,",
-                        "then the earlier entry wins. An empty list picks the alphabetically first id, as before.",
+                        "then the earlier entry wins. If no entry matches, the alphabetically first id leads.",
+                        "An empty list always takes the alphabetically first id, as before 0.2.11.",
                         "Finish running crafting jobs before changing this: affected patterns get a new definition.")
                 // This overload also exists on the oldest supported Forge (47.1.25).
                 .defineListAllowEmpty(

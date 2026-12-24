@@ -3,6 +3,7 @@ package io.github.langqi99.aeallpattern.aggregate;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,12 +12,15 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
 /**
- * Stored recipes as patterns should use them: the preferred candidate leads every input slot.
- * Recipe ids never change, because selections, pins and rules refer to them.
+ * Stored recipes as patterns use them: in every input slot the candidate the pattern leads with
+ * comes first. Recipe ids never change, because selections, pins and rules refer to them.
  */
 final class PreferredRecipes {
     private PreferredRecipes() {
@@ -72,9 +76,14 @@ final class PreferredRecipes {
             return false;
         }
         return recipe.outputs().stream().anyMatch(output -> output.what() instanceof AEItemKey result
-                && result.hasTag()
+                && carriesData(result)
                 && (recipe.kind() == AggregatePatternKind.SMITHING
                         || recipe.inputs().stream().anyMatch(input -> input.what().getId().equals(result.getId()))));
+    }
+
+    /** A new damageable item already has a tag, {@code {Damage:0}}; that is not data of an input. */
+    private static boolean carriesData(AEItemKey result) {
+        return result.hasTag() && !result.getTag().equals(new ItemStack(result.getItem()).getTag());
     }
 
     private static AggregateInputSlot withPreferredCandidate(
@@ -90,10 +99,16 @@ final class PreferredRecipes {
         if (kind == AggregatePatternKind.PROCESSING && products.contains(primaryId)) {
             return slot;
         }
+        // The pattern of a crafting recipe picks the ingredient itself, so the screen needs the same
+        // rule. Every other pattern takes the first candidate of the slot.
+        boolean crafting = kind == AggregatePatternKind.CRAFTING;
         if (slot.itemTag().isPresent()) {
-            return preference.leading(
-                            tagMembers.apply(slot.itemTag().orElseThrow()), PreferredRecipes::itemId, products::contains)
-                    .filter(item -> !itemId(item).equals(primaryId))
+            List<Item> members = tagMembers.apply(slot.itemTag().orElseThrow());
+            Optional<Item> first = crafting || kind == AggregatePatternKind.PROCESSING
+                    ? preference.automatic(members, PreferredRecipes::itemId,
+                            Comparator.comparing(item -> identity(itemId(item), null)), products::contains)
+                    : preference.leading(members, PreferredRecipes::itemId, products::contains);
+            return first.filter(item -> !itemId(item).equals(primaryId))
                     .map(item -> new AggregateInputSlot(
                             List.of(new GenericStack(AEItemKey.of(item), primary.amount())),
                             slot.itemTag(), slot.viewerCatalyst()))
@@ -103,7 +118,10 @@ final class PreferredRecipes {
             return slot;
         }
         Function<GenericStack, ResourceLocation> stackId = stack -> stack.what().getId();
-        Optional<GenericStack> leading = preference.leading(slot.alternatives(), stackId, products::contains);
+        Optional<GenericStack> leading = crafting
+                ? preference.automatic(slot.alternatives(), stackId,
+                        Comparator.comparing(PreferredRecipes::identity), products::contains)
+                : preference.leading(slot.alternatives(), stackId, products::contains);
         if (leading.isEmpty()) {
             return slot;
         }
@@ -113,6 +131,15 @@ final class PreferredRecipes {
         return ordered.equals(slot.alternatives())
                 ? slot
                 : new AggregateInputSlot(ordered, slot.itemTag(), slot.viewerCatalyst());
+    }
+
+    private static String identity(GenericStack stack) {
+        return identity(stack.what().getId(), stack.what() instanceof AEItemKey item ? item.getTag() : null);
+    }
+
+    /** Orders candidates that the preference does not rank: registry id, then NBT text. */
+    static String identity(ResourceLocation id, @Nullable CompoundTag tag) {
+        return id + "*" + tag;
     }
 
     private static ResourceLocation itemId(Item item) {

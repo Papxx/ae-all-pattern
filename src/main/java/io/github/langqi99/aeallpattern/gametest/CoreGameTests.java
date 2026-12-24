@@ -2470,6 +2470,49 @@ public final class CoreGameTests {
         helper.succeed();
     }
 
+    /** A rescan that keeps every id leaves the content hash, and so the cache key, as it was. */
+    @GameTest(template = "empty", timeoutTicks = 120)
+    public static void catalogRefreshDropsRunningExpansionWithTheSameIds(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var library = AggregatePatternLibrary.get(server);
+        ResourceLocation catalyst = new ResourceLocation("aeallpattern", "same_id_job_machine");
+        String machine = "block.aeallpattern.same_id_job_machine";
+        List<AggregateRecipe> old = new ArrayList<>();
+        List<AggregateRecipe> changed = new ArrayList<>();
+        for (int index = 0; index < 40; index++) {
+            old.add(scannedRecipe("same-" + index, "same/" + index, Items.RAW_IRON, 1 + index));
+            changed.add(scannedRecipe("same-" + index, "same/" + index, Items.RAW_GOLD, 1 + index));
+        }
+        AggregatePatternRef ref = library.put(server, catalyst, machine, old);
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+        String oldHash = library.find(ref.libraryId()).orElseThrow().contentHash();
+
+        AggregatePatternExpander.setSynchronous(false);
+        try {
+            boolean[] retryRequested = {false};
+            AggregatePatternExpander.expandScheduled(aggregate, helper.getLevel(), () -> retryRequested[0] = true);
+            library.replace(server, ref.libraryId(), catalyst, machine, changed);
+            assertValueEqual(helper, library.find(ref.libraryId()).orElseThrow().contentHash(), oldHash,
+                    "the test needs two catalogs with the same content hash");
+            AggregatePatternExpander.clearCaches();
+            AggregatePatternExpander.expandScheduled(aggregate, helper.getLevel(), () -> { });
+            for (int tick = 0; tick < 200; tick++) {
+                AggregatePatternExpander.tickServer(server);
+            }
+            AggregatePatternExpander.ScheduledExpansion done =
+                    AggregatePatternExpander.expandScheduledWithStatus(aggregate, helper.getLevel(), null);
+            helper.assertTrue(done.complete(), "the refreshed catalog did not finish expanding");
+            assertValueEqual(helper, new HashSet<>(firstInputs(done.children())), Set.of(Items.RAW_GOLD),
+                    "the refreshed catalog published recipes of the old one");
+            helper.assertTrue(retryRequested[0], "the provider waiting for the old expansion was not called back");
+        } finally {
+            AggregatePatternExpander.clearServerState(server);
+            AggregatePatternExpander.setSynchronous(true);
+        }
+        helper.succeed();
+    }
+
     /** One scan result: {@code patternId} is what this scan computed, the content tells recipes apart. */
     private static AggregateRecipe scannedRecipe(
             String patternId, String recipePath, net.minecraft.world.item.Item input, int inputCount) {
@@ -3192,6 +3235,13 @@ public final class CoreGameTests {
                         List.of(planks), List.of(stack(Items.BARREL, 1)), 1)));
         ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
         ModDataComponents.setAggregatePattern(aggregate, ref);
+        // Old catalogs store no alternatives, so the preference has to pick from the recipe.
+        AggregateInputSlot acacia = AggregateInputSlot.exact(stack(Items.ACACIA_PLANKS, 5));
+        ItemStack oldAggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(oldAggregate, AggregatePatternLibrary.get(server).put(
+                server, crafter, "block.packagedexcrafting.basic_crafter", List.of(new AggregateRecipe(
+                        "pref-table-old", recipeId, AggregatePatternKind.PROCESSING, List.of(acacia.primary()),
+                        List.of(acacia), List.of(stack(Items.BARREL, 1)), 1))));
         BlockPos providerPos = new BlockPos(1, 1, 0);
         helper.setBlock(providerPos, providerBlock.get());
         helper.runAfterDelay(5, () -> {
@@ -3206,6 +3256,9 @@ public final class CoreGameTests {
                 withPreference(List.of("minecraft:birch_planks"), () -> assertValueEqual(helper,
                         packageInputs(helper, provider, aggregate), Set.of(AEItemKey.of(Items.BIRCH_PLANKS)),
                         "the package uses another ingredient than the screen shows"));
+                withPreference(List.of("minecraft"), () -> assertValueEqual(helper,
+                        packageInputs(helper, provider, oldAggregate), Set.of(AEItemKey.of(Items.OAK_PLANKS)),
+                        "an old catalog does not use the first planks of the tag"));
             } finally {
                 recipeManager.replaceRecipes(recipes);
             }
@@ -4810,6 +4863,9 @@ public final class CoreGameTests {
             var menu = filterSelectionMenu(player, aggregate, helper);
             menu.applySearch(player, "=minecraft:birch_planks", AggregateSearchMode.INPUTS, 0, UUID.randomUUID());
             assertValueEqual(helper, menu.entries().size(), 1, "the search does not find the used ingredient");
+            assertValueEqual(helper, menu.entries().get(0).inputs().get(0).what(),
+                    leadingInput(helper, onlyChild(helper, aggregate), 3),
+                    "the screen and the pattern use different ingredients");
             assertValueEqual(helper, menu.entries().get(0).inputs().get(0).what(), AEItemKey.of(Items.BIRCH_PLANKS),
                     "the screen shows another ingredient than the pattern uses");
         });
@@ -4833,7 +4889,56 @@ public final class CoreGameTests {
         helper.succeed();
     }
 
-    /** An ingredient list without a tag: the scan stores it sorted, the recipe declares coal first. */
+    /** Nothing listed, or nothing at all: the pattern takes the first id, so the screen has to. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void unlistedIngredientIsTheSameOnScreenAndInThePattern(GameTestHelper helper) {
+        List<AggregateInputSlot> slots = List.of(
+                AggregateInputSlot.exact(stack(AEItems.FORMATION_CORE.asItem(), 1)),
+                new AggregateInputSlot(List.of(stack(AEParts.MONITOR.asItem(), 1),
+                        stack(AEParts.SEMI_DARK_MONITOR.asItem(), 1), stack(AEParts.DARK_MONITOR.asItem(), 1)),
+                        Optional.empty()),
+                AggregateInputSlot.exact(stack(AEItems.LOGIC_PROCESSOR.asItem(), 1)),
+                AggregateInputSlot.exact(stack(AEItems.ANNIHILATION_CORE.asItem(), 1)));
+        AggregateRecipe terminal = new AggregateRecipe(
+                "pref-terminal", new ResourceLocation("ae2", "network/parts/terminals"),
+                AggregatePatternKind.CRAFTING, slots.stream().map(AggregateInputSlot::primary).toList(), slots,
+                List.of(stack(AEParts.TERMINAL.asItem(), 1)), 1);
+        Map<List<String>, net.minecraft.world.item.Item> expected = Map.of(
+                List.of("minecraft"), AEParts.DARK_MONITOR.asItem(),
+                List.of(), AEParts.DARK_MONITOR.asItem(),
+                List.of("ae2"), AEParts.MONITOR.asItem());
+        expected.forEach((entries, monitor) -> {
+            String machine = "preference_terminal_machine_" + String.join("_", entries);
+            ItemStack aggregate = rulesMenuAggregate(helper, machine, terminal);
+            ModDataComponents.setAggregatePatternOptions(
+                    aggregate, new AggregatePatternOptions(false, false, true, true, false, false, false));
+            var player = filterMenuPlayer(helper, aggregate);
+            withPreference(entries, () -> {
+                RecipeIndexService.invalidate();
+                var menu = filterSelectionMenu(player, aggregate, helper);
+                menu.applySearch(player, "", AggregateSearchMode.INPUTS, 0, UUID.randomUUID());
+                Set<AEKey> shown = menu.entries().get(0).inputs().stream()
+                        .map(GenericStack::what).collect(java.util.stream.Collectors.toSet());
+                IPatternDetails.IInput[] inputs = onlyChild(helper, aggregate).getInputs();
+                Set<AEKey> used = java.util.Arrays.stream(inputs)
+                        .map(input -> input.getPossibleInputs()[0].what())
+                        .collect(java.util.stream.Collectors.toSet());
+                assertValueEqual(helper, used, shown,
+                        "the pattern uses another ingredient than the screen shows with " + entries);
+                helper.assertTrue(used.contains(AEItemKey.of(monitor)), "unexpected panel with " + entries);
+                List<AEKey> accepted = java.util.Arrays.stream(inputs)
+                        .filter(input -> input.getPossibleInputs()[0].what().equals(AEItemKey.of(monitor)))
+                        .flatMap(input -> java.util.Arrays.stream(input.getPossibleInputs()))
+                        .map(GenericStack::what).toList();
+                assertValueEqual(helper, accepted, List.of(AEItemKey.of(monitor)),
+                        "without substitutions the panel input accepts other items with " + entries);
+            });
+        });
+        RecipeIndexService.invalidate();
+        helper.succeed();
+    }
+
+    /** An ingredient list without a tag: JEI scans keep the viewer's order, the recipe declares coal first. */
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void craftingPatternUsesTheIngredientTheScreenShows(GameTestHelper helper) {
         AggregateInputSlot fuel = new AggregateInputSlot(

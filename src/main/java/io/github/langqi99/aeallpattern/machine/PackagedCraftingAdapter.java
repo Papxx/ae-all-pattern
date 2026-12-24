@@ -23,6 +23,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -216,9 +217,9 @@ final class PackagedCraftingAdapter implements MachineAdapter {
                 return null;
             }
             RecipeLayout layout = layout(spec, recipe);
-            List<ItemStack> inputs = layout.inputAlternatives().stream()
-                    .map(choices -> AggregatePatternExpander.preferredItem(choices, aggregateRecipe)
-                            .orElse(choices.get(0)).copy())
+            List<ItemStack> inputs = IntStream.range(0, layout.candidates().size())
+                    .mapToObj(position -> AggregatePatternExpander.leadingItem(
+                            layout.candidates().get(position), position, aggregateRecipe).copy())
                     .toList();
             Object info = createRecipeInfo(level, spec, recipe.getId(), layout, inputs);
             return invokeBoolean(info, "isValid") && matchesOutput(info, aggregateRecipe) ? info : null;
@@ -320,6 +321,7 @@ final class PackagedCraftingAdapter implements MachineAdapter {
         ingredients.addAll(recipe.getIngredients());
 
         List<List<ItemStack>> alternatives = new ArrayList<>();
+        List<List<ItemStack>> candidates = new ArrayList<>();
         List<Integer> positions = new ArrayList<>();
         int offset = combination ? 1 : 0;
         for (int index = 0; index < ingredients.size(); index++) {
@@ -328,12 +330,15 @@ final class PackagedCraftingAdapter implements MachineAdapter {
             if (variants.length == 0) {
                 continue;
             }
-            List<ItemStack> choices = java.util.Arrays.stream(variants)
+            List<ItemStack> declared = java.util.Arrays.stream(variants)
                     .map(stack -> stack.copyWithCount(Math.max(1, stack.getCount())))
+                    .toList();
+            List<ItemStack> choices = declared.stream()
                     .sorted(Comparator.comparing(PackagedCraftingAdapter::normalize))
                     .limit(AggregateInputSlot.configuredAlternativeLimit())
                     .toList();
             alternatives.add(choices);
+            candidates.add(declared);
             positions.add(index - offset);
         }
         if (alternatives.isEmpty()) {
@@ -341,7 +346,8 @@ final class PackagedCraftingAdapter implements MachineAdapter {
         }
         int width = combination ? 0 : invokeIntOr(recipe, "getWidth", spec.gridSize);
         int height = combination ? 0 : invokeIntOr(recipe, "getHeight", spec.gridSize);
-        return new RecipeLayout(List.copyOf(alternatives), List.copyOf(positions), width, height);
+        return new RecipeLayout(
+                List.copyOf(alternatives), List.copyOf(candidates), List.copyOf(positions), width, height);
     }
 
     private static Object createRecipeInfo(
@@ -522,8 +528,13 @@ final class PackagedCraftingAdapter implements MachineAdapter {
             ResourceLocation recipeType, String recipeInfoClass, int tier, int gridSize, Kind kind) {
     }
 
+    /**
+     * @param inputAlternatives sorted and cut to the limit; fingerprints depend on that
+     * @param candidates everything each ingredient accepts, in the order of the recipe or tag
+     */
     private record RecipeLayout(
-            List<List<ItemStack>> inputAlternatives, List<Integer> positions, int width, int height) {
+            List<List<ItemStack>> inputAlternatives, List<List<ItemStack>> candidates,
+            List<Integer> positions, int width, int height) {
         private List<ItemStack> primaryInputs() {
             return inputAlternatives.stream().map(alternatives -> alternatives.get(0)).map(ItemStack::copy).toList();
         }

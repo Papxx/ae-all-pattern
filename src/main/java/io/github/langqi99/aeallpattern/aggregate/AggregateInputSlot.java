@@ -99,16 +99,15 @@ public record AggregateInputSlot(
     }
 
     /**
-     * Tag members in the order AE2 should try them, cut to {@code limit}. Unlisted members are
-     * sorted by id. When the preference names a member, the {@code leading} candidate of the slot
-     * goes first: the catalog view already chose it, and the screen shows it.
+     * Tag members in the order AE2 should try them, cut to {@code limit}. The {@code leading}
+     * candidate of the slot goes first: the catalog view already chose it, and the screen shows it.
+     * Then come the listed members, and the unlisted ones sorted by id.
      */
     static List<Item> orderedMembers(
             Collection<Item> declared, Item leading, IngredientPreference preference, int limit) {
         List<Item> ordered = preference.order(declared, BuiltInRegistries.ITEM::getKey,
                 Comparator.comparing(item -> BuiltInRegistries.ITEM.getKey(item).toString()));
-        if (!ordered.isEmpty() && preference.prefers(BuiltInRegistries.ITEM.getKey(ordered.get(0)))
-                && ordered.remove(leading)) {
+        if (ordered.remove(leading)) {
             ordered.add(0, leading);
         }
         return List.copyOf(ordered.subList(0, Math.min(limit, ordered.size())));

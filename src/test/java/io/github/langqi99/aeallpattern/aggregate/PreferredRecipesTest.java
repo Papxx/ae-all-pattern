@@ -10,6 +10,7 @@ import io.github.langqi99.aeallpattern.TestMinecraftBootstrap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -19,7 +20,11 @@ import org.junit.jupiter.api.Test;
 
 class PreferredRecipesTest {
     private static final IngredientPreference VANILLA = IngredientPreference.of(List.of("minecraft"));
+    private static final IngredientPreference BOTANIA = IngredientPreference.of(List.of("botania"));
+    private static final IngredientPreference EMPTY = IngredientPreference.of(List.of());
     private static final ResourceLocation GLASS_TAG = new ResourceLocation("forge", "glass");
+
+    private static final ResourceLocation PLANKS_TAG = new ResourceLocation("minecraft", "planks");
 
     @BeforeAll
     static void bootstrap() {
@@ -78,7 +83,8 @@ class PreferredRecipesTest {
                 tag -> List.of(Items.GLASS, Items.BLACK_STAINED_GLASS)).get(0));
         AggregateRecipe unlisted = recipe("unlisted", new AggregateInputSlot(
                 List.of(stack(Items.BLACK_STAINED_GLASS, 1)), Optional.of(GLASS_TAG)));
-        assertSame(unlisted, PreferredRecipes.view(List.of(unlisted), IngredientPreference.of(List.of("botania")),
+        // Nothing is listed, so the first id leads, and black stained glass is that one.
+        assertSame(unlisted, PreferredRecipes.view(List.of(unlisted), BOTANIA,
                 tag -> List.of(Items.GLASS, Items.BLACK_STAINED_GLASS)).get(0));
     }
 
@@ -170,6 +176,74 @@ class PreferredRecipesTest {
                     tag -> List.of(Items.GLASS, Items.WHITE_STAINED_GLASS, Items.BLACK_STAINED_GLASS)).get(0);
             assertEquals(List.of(stack(Items.WHITE_STAINED_GLASS, 1)), seen.inputs());
         }
+    }
+
+    private static AggregateInputSlot list(Item... items) {
+        return new AggregateInputSlot(
+                Stream.of(items).map(item -> stack(item, 1)).toList(), Optional.empty());
+    }
+
+    private static AggregateRecipe recipe(
+            AggregatePatternKind kind, AggregateInputSlot slot, ItemStack result) {
+        return new AggregateRecipe(
+                "kind", new ResourceLocation("aeallpattern", "kind"), kind, List.of(slot.primary()), List.of(slot),
+                List.of(new GenericStack(AEItemKey.of(result), 1)), 0, 1, false);
+    }
+
+    private static AggregateRecipe seen(AggregateRecipe stored, IngredientPreference preference, Item... members) {
+        return PreferredRecipes.view(List.of(stored), preference, tag -> List.of(members)).get(0);
+    }
+
+    @Test
+    void unlistedCraftingSlotLeadsWithTheFirstId() {
+        AggregateRecipe stored = recipe(AggregatePatternKind.CRAFTING,
+                list(Items.OAK_PLANKS, Items.BIRCH_PLANKS, Items.ACACIA_PLANKS), new ItemStack(Items.CHEST));
+        for (IngredientPreference preference : List.of(BOTANIA, EMPTY)) {
+            assertEquals(list(Items.ACACIA_PLANKS, Items.OAK_PLANKS, Items.BIRCH_PLANKS),
+                    seen(stored, preference).inputSlots().get(0));
+        }
+    }
+
+    @Test
+    void unlistedTagSlotLeadsWithTheFirstMember() {
+        AggregateRecipe stored = recipe("tag", new AggregateInputSlot(
+                List.of(stack(Items.OAK_PLANKS, 3)), Optional.of(PLANKS_TAG)));
+        for (IngredientPreference preference : List.of(BOTANIA, EMPTY)) {
+            AggregateRecipe seen = seen(stored, preference,
+                    Items.OAK_PLANKS, Items.BIRCH_PLANKS, Items.ACACIA_PLANKS);
+            assertEquals(List.of(stack(Items.ACACIA_PLANKS, 3)), seen.inputs());
+            assertEquals(Optional.of(PLANKS_TAG), seen.inputSlots().get(0).itemTag());
+        }
+    }
+
+    @Test
+    void unlistedListsOfOtherRecipesStayAsStored() {
+        for (AggregatePatternKind kind : List.of(
+                AggregatePatternKind.PROCESSING, AggregatePatternKind.STONECUTTING, AggregatePatternKind.SMITHING)) {
+            AggregateRecipe stored = recipe(kind, list(Items.OAK_PLANKS, Items.ACACIA_PLANKS),
+                    new ItemStack(Items.CHEST));
+            assertSame(stored, seen(stored, BOTANIA));
+            assertSame(stored, seen(stored, EMPTY));
+        }
+    }
+
+    @Test
+    void anUnlistedProductDoesNotLead() {
+        AggregateRecipe stored = recipe(AggregatePatternKind.CRAFTING,
+                list(Items.ACACIA_PLANKS, Items.BIRCH_PLANKS, Items.OAK_PLANKS),
+                new ItemStack(Items.ACACIA_PLANKS));
+        assertEquals(Items.BIRCH_PLANKS,
+                ((AEItemKey) seen(stored, BOTANIA).inputs().get(0).what()).getItem());
+        assertSame(stored, seen(stored, EMPTY));
+    }
+
+    @Test
+    void aFreshToolAsResultIsNoCopy() {
+        // A new sword already carries {Damage:0}; that is not data of the inputs.
+        AggregateRecipe stored = recipe(AggregatePatternKind.SMITHING,
+                list(Items.GOLD_INGOT, Items.DIAMOND), new ItemStack(Items.IRON_SWORD));
+        assertEquals(List.of(stack(Items.DIAMOND, 1)),
+                seen(stored, IngredientPreference.of(List.of("minecraft:diamond"))).inputs());
     }
 
     @Test

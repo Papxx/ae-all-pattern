@@ -133,14 +133,14 @@ public final class AggregatePatternLibrary extends SavedData {
     }
 
     /**
-     * The stored recipes with the preferred ingredient leading every input slot. Everything that
+     * The stored recipes with the ingredient the pattern uses first in every input slot. Everything that
      * shows, searches or publishes recipes reads this view; only generation and rescans work on
      * {@link #recipes}.
      */
     public Optional<List<AggregateRecipe>> preferredRecipes(MinecraftServer server, UUID libraryId) {
         IngredientPreference preference = IngredientPreference.current();
         Entry entry = entries.get(libraryId);
-        if (preference.isEmpty() || entry == null) {
+        if (entry == null) {
             return recipes(server, libraryId);
         }
         long generation = RecipeIndexService.generation();

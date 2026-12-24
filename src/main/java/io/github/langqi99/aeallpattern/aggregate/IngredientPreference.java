@@ -19,7 +19,7 @@ import org.jetbrains.annotations.Nullable;
  *
  * <p>Entries are registry ids ({@code minecraft:birch_planks}) or mod ids ({@code minecraft}).
  * Exact ids beat mod ids; within each group the earlier entry wins. Candidates of the same rank
- * keep the order of the recipe or tag, so plain glass stays ahead of stained glass.</p>
+ * keep the order of the recipe or tag (see TagOrder), so plain glass stays ahead of stained glass.</p>
  */
 public final class IngredientPreference {
     public static final List<String> DEFAULT_ENTRIES = List.of("minecraft");
@@ -27,11 +27,13 @@ public final class IngredientPreference {
     private static volatile IngredientPreference current = of(DEFAULT_ENTRIES);
 
     private final List<String> entries;
+    private final TagOrder tagOrder;
     private final Map<ResourceLocation, Integer> idRanks = new HashMap<>();
     private final Map<String, Integer> modRanks = new HashMap<>();
 
-    private IngredientPreference(List<String> entries) {
+    private IngredientPreference(List<String> entries, TagOrder tagOrder) {
         this.entries = entries;
+        this.tagOrder = tagOrder;
         for (int position = 0; position < entries.size(); position++) {
             String entry = entries.get(position);
             if (entry.indexOf(':') < 0) {
@@ -44,11 +46,15 @@ public final class IngredientPreference {
 
     /** Builds a preference; invalid entries are ignored so one typo never disables the rest. */
     public static IngredientPreference of(List<? extends String> entries) {
+        return of(entries, TagOrder.current());
+    }
+
+    static IngredientPreference of(List<? extends String> entries, TagOrder tagOrder) {
         return new IngredientPreference(entries.stream()
                 .filter(IngredientPreference::isValidEntry)
                 .map(IngredientPreference::normalize)
                 .distinct()
-                .toList());
+                .toList(), tagOrder);
     }
 
     /** True for a mod id or a full registry id; upper case and surrounding spaces are accepted. */
@@ -85,11 +91,6 @@ public final class IngredientPreference {
         return entries.isEmpty();
     }
 
-    /** True if an entry names this id or its mod. */
-    public boolean prefers(ResourceLocation id) {
-        return rank(id) != Integer.MAX_VALUE;
-    }
-
     /** The best listed candidate that is not {@code excluded}; empty when no entry matches one. */
     public <T> Optional<T> leading(
             Collection<T> declared,
@@ -97,7 +98,7 @@ public final class IngredientPreference {
             Predicate<ResourceLocation> excluded) {
         T best = null;
         int bestRank = Integer.MAX_VALUE;
-        for (T candidate : declared) {
+        for (T candidate : tagOrder.stable(declared, id)) {
             ResourceLocation candidateId = id.apply(candidate);
             int rank = rank(candidateId);
             // Strictly smaller, so the first declared candidate of a rank wins.
@@ -107,6 +108,26 @@ public final class IngredientPreference {
             }
         }
         return Optional.ofNullable(best);
+    }
+
+    /**
+     * The candidate that leads where the recipe does not name one: the best listed one, else the
+     * first by {@code rest}. A product only leads when every candidate is one, or when the list is
+     * empty, which keeps the choice of version 0.2.10.
+     */
+    public <T> Optional<T> automatic(
+            Collection<T> accepted,
+            Function<? super T, ResourceLocation> id,
+            Comparator<? super T> rest,
+            Predicate<ResourceLocation> products) {
+        Optional<T> chosen = Optional.empty();
+        if (!isEmpty()) {
+            chosen = leading(accepted, id, products)
+                    .or(() -> accepted.stream()
+                            .filter(candidate -> !products.test(id.apply(candidate)))
+                            .min(rest));
+        }
+        return chosen.or(() -> accepted.stream().min(rest));
     }
 
     /**
@@ -121,7 +142,7 @@ public final class IngredientPreference {
         }
         List<Ranked<T>> preferred = new ArrayList<>();
         List<T> others = new ArrayList<>();
-        for (T candidate : declared) {
+        for (T candidate : tagOrder.stable(declared, id)) {
             int rank = rank(id.apply(candidate));
             if (rank == Integer.MAX_VALUE) {
                 others.add(candidate);

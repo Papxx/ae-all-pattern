@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
@@ -70,6 +71,24 @@ class IngredientPreferenceTest {
                 .leading(GLASS, ResourceLocation::new, id -> false));
         assertEquals(Optional.empty(), IngredientPreference.of(List.of())
                 .leading(GLASS, ResourceLocation::new, id -> false));
+    }
+
+    @Test
+    void automaticPicksListedThenFirstIdAndSkipsProducts() {
+        List<String> declared = List.of("minecraft:glass", "botania:bifrost_perm", "ae2:quartz_glass");
+        assertAutomatic("minecraft:glass", List.of("minecraft"), declared);
+        assertAutomatic("ae2:quartz_glass", List.of("thermal"), declared);
+        assertAutomatic("botania:bifrost_perm", List.of("thermal"), declared, "ae2:quartz_glass");
+        assertAutomatic("ae2:quartz_glass", List.of("minecraft"), declared, "minecraft:glass");
+        assertAutomatic("ae2:quartz_glass", List.of("minecraft"), declared, declared.toArray(String[]::new));
+        assertAutomatic("ae2:quartz_glass", List.of(), declared, "ae2:quartz_glass");
+    }
+
+    private static void assertAutomatic(
+            String expected, List<String> entries, List<String> declared, String... products) {
+        Set<String> excluded = Set.of(products);
+        assertEquals(Optional.of(expected), IngredientPreference.of(entries).automatic(
+                declared, ResourceLocation::new, Comparator.naturalOrder(), id -> excluded.contains(id.toString())));
     }
 
     @Test
