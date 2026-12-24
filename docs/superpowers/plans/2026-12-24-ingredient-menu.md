@@ -219,7 +219,7 @@ Run: `./gradlew test --offline --tests '*IngredientChoicesTest' --tests '*Aggreg
 - Produces:
   - `AggregateInputSlot` with a fourth component `boolean chosen`: the player picked the primary. The constructors with two and three arguments mean false. It is not part of `CODEC` and `STREAM_CODEC`; `withViewerCatalyst` keeps it.
   - `AggregateInputSlot onlyChosen()`: a chosen slot reduced to its primary, without tag; any other slot unchanged.
-  - `static List<AEItemKey> PreferredRecipes.choosable(AggregateRecipe recipe, int slot, Function<ResourceLocation, List<Item>> tagMembers)`: the items a player may pick, in the order of the view, without products, at most `AggregateInputSlot.configuredAlternativeLimit()`. Empty when there are fewer than two, when an alternative is not an item, and for the ingredients the view never changes (results that copy input data, a processing slot whose primary is a product).
+  - `static List<AEItemKey> PreferredRecipes.choosable(AggregateRecipe recipe, int slot, Function<ResourceLocation, List<Item>> tagMembers)`: the items a player may pick, as `IngredientChoices.plain` keys without repeats, in the order of the view, without products, at most `AggregateInputSlot.configuredAlternativeLimit()`. Empty when there are fewer than two, when an alternative is not an item, and for the ingredients the view never changes (results that copy input data, a processing slot whose primary is a product).
   - `static List<AggregateRecipe> PreferredRecipes.withChoices(List<AggregateRecipe> view, IngredientChoices choices, Function<ResourceLocation, List<Item>> tagMembers)`
   - `Optional<List<AggregateRecipe>> AggregatePatternLibrary.preferredRecipes(MinecraftServer server, UUID libraryId, IngredientChoices choices)`. The method without choices stays and returns the automatic view.
 
@@ -283,7 +283,7 @@ Run: `./gradlew test --offline --tests '*IngredientChoicesTest' --tests '*Aggreg
 /** One ingredient in the recipe window. Slots that accept the same items form one row. */
 public record IngredientRow(
         int slot,                          // first input slot of the row
-        GenericStack automatic,            // what leads without a choice; the amount is the sum of all slots
+        GenericStack automatic,            // what leads without a choice, a plain key; the amount is the sum of all slots
         List<AEItemKey> candidates,        // empty when there is nothing to choose
         @Nullable AEItemKey recipeChoice,  // current own choice of the recipe
         @Nullable AEItemKey patternChoice) {
@@ -308,7 +308,7 @@ public record IngredientRow(
 - `choose(item, true)` sets the choice of the pattern and removes the own one; `choose(item, false)` sets only the own one. `clear(true)` removes both, `clear(false)` only the own one.
 - Rows follow the order of the slots. If there are more than `MAX_ROWS`, choosable rows come first and the rest is cut. Rows are grouped by the set of accepted items; slots without a choice are grouped by their leading key.
 - `setIngredients` works on the rows it computes itself. A change for an unknown slot or with an item outside the candidates is ignored; the other changes still count. `patternChoice` touches the pattern-wide list only when it differs from the current one of that row. All changes go through one `applyRules`.
-- The menu writes only to the pattern it was opened with. `applyRules` drops the edit when the held item belongs to another catalog, or when its stored rules (none counts as `EMPTY`) are not the ones the menu holds. This also protects the edits that exist today; without it, a pattern that was swapped into the hand would get all rules of the other one.
+- The menu writes only to the pattern it was opened with. `applyRules` drops the edit when the held item belongs to another catalog, or when its stored rules (none counts as `EMPTY`) are not the ones the menu holds, both reconciled with the current catalog. This also protects the edits that exist today; without it, a pattern that was swapped into the hand would get all rules of the other one. A rescan while the window is open reconciles only the item, so comparing the plain values would block every later click.
 - Follow `AggregateRecipeOptionsPayload` for decoding: client requests decode to null when malformed. Items use `AEItemKey.writeToPacket` and `fromPacket`.
 - `PROTOCOL` becomes `"6"`; the new payloads are registered after the existing ones.
 
@@ -326,6 +326,7 @@ public record IngredientRow(
 - `choosingInTheMenuChangesTileAndPattern`: `setIngredients` with an own choice: the tile leads with it and has `ownIngredients`, the child of the held item uses it, the rows report `RECIPE`. Then `clear(false)`: the tile has no mark and the rules of the item are gone.
 - `choosingForTheWholePatternReachesOtherRecipes`: the second recipe shows `PATTERN`, its tile has no mark.
 - `invalidIngredientChangesAreIgnored`: an item that is no candidate, the product, slot 99, an unknown recipe id: the item stack is unchanged. One valid change next to an invalid one is applied.
+- `aRescanKeepsTheOpenMenuUsable`: the pattern has a manual state for a recipe that the catalog loses while the menu is open (`library.replace`, `clearCaches`, one expansion of the held item): a tile click afterwards still changes the item.
 - `aMenuWithoutItsPatternChangesNothing`: before `setIngredients` and before a tile click, the pattern in the hand is replaced by a pattern of another catalog, and in a second round by a pattern of the same catalog that has its own rules: the new pattern stays unchanged both times.
 - `searchPagesCarryTheIngredientMark`: `AggregateSearchResultPayload` round trip with `ownIngredients`.
 
@@ -382,6 +383,8 @@ public record IngredientRow(
 | `editor.ingredient.scope_pattern.tooltip` | Changes every recipe of this pattern that accepts the item and has no choice of its own | Ändert jedes Rezept dieses Musters, das den Gegenstand annimmt und keine eigene Wahl hat | 更改此样板中所有接受该物品且没有单独选择的配方 |
 | `own_ingredients` | Own ingredient choice | Eigene Zutatenwahl | 已自选原料 |
 | `open_recipe` | Right-click: ingredients and options | Rechtsklick: Zutaten und Optionen | 右键：原料与选项 |
+
+The existing German text of `editor.reset_recipe` becomes "Zurücksetzen": "Auf Standard zurücksetzen" does not fit the button.
 
 - [ ] **Step 1: Write the client test**
 
