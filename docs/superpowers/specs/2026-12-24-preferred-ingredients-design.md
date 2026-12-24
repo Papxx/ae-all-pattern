@@ -100,9 +100,9 @@ These readers switch to the view: pattern expansion, opening the management scre
 catalog reads (tiles, search, rule counts), and the PackagedAuto adapter. The generator and the
 startup rescan keep using the stored recipes.
 
-Two places choose from live recipe data instead of the catalog and use the preference directly:
-`AggregatePatternExpander.chooseItem` for crafting grids, and `AggregateInputSlot.resolve` for tag
-members. In `resolve`, the preference is applied before the tag limit, so a preferred item can no longer
+Two places read live recipe data instead of the catalog: `AggregatePatternExpander.preferredItem` for
+crafting grids and table crafter packages, and `AggregateInputSlot.resolve` for tag members. Both follow
+the candidate that leads in the view. In `resolve`, the preference is applied before the tag limit, so a preferred item can no longer
 be cut off in a very large tag. The leading candidate of the slot stays first, so the catalog view alone
 decides.
 
