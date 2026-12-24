@@ -53,6 +53,7 @@ import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService
 import io.github.langqi99.aeallpattern.aggregate.AggregateRecipe;
 import io.github.langqi99.aeallpattern.aggregate.AggregateSearchMode;
 import io.github.langqi99.aeallpattern.aggregate.IngredientPreference;
+import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
 import io.github.langqi99.aeallpattern.aggregate.filter.ExclusionReason;
 import io.github.langqi99.aeallpattern.aggregate.filter.RecipeFilterOptions;
 import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilterResult;
@@ -4669,6 +4670,58 @@ public final class CoreGameTests {
         }
         RecipeIndexService.invalidate();
         helper.succeed();
+    }
+
+    /** Changes the config value and fires the event Forge sends when the file changed on disk. */
+    private static void reloadPreference(List<String> entries) {
+        AeAllPatternCommonConfig.INGREDIENT_PREFERENCE.set(entries);
+        var config = net.minecraftforge.fml.config.ConfigTracker.INSTANCE.fileMap().values().stream()
+                .filter(candidate -> candidate.getSpec() == AeAllPatternCommonConfig.SPEC)
+                .findFirst().orElseThrow();
+        net.minecraftforge.fml.ModList.get().getModContainerById(AeAllPattern.MOD_ID).orElseThrow()
+                .dispatchConfigEvent(net.minecraftforge.fml.config.IConfigEvent.reloading(config));
+    }
+
+    private static AEKey providedChestPlanks(GameTestHelper helper, PatternProviderBlockEntity provider) {
+        List<IPatternDetails> available = provider.getLogic().getAvailablePatterns();
+        assertValueEqual(helper, available.size(), 1, "the provider does not publish exactly the chest recipe");
+        return leadingInput(helper, available.get(0), 8);
+    }
+
+    /** Own batch: the preference stays changed across ticks, so no other test may run meanwhile. */
+    @GameTest(batch = "ingredient_preference", template = "empty", timeoutTicks = 100)
+    public static void changedPreferenceReachesAPlacedProvider(GameTestHelper helper) {
+        BlockPos providerPos = new BlockPos(1, 1, 1);
+        placePendingProvider(helper, providerPos);
+        ItemStack aggregate = rulesMenuAggregate(helper, "preference_reload_machine", chestRecipe("pref-reload"));
+        long[] generation = new long[1];
+        helper.runAfterDelay(10, () -> {
+            PatternProviderBlockEntity provider = Objects.requireNonNull(blockEntity(helper, providerPos));
+            provider.getLogic().getPatternInv().setItemDirect(0, aggregate);
+            provider.getLogic().updatePatterns();
+            assertValueEqual(helper, providedChestPlanks(helper, provider), AEItemKey.of(Items.OAK_PLANKS),
+                    "the default preference does not lead with the first vanilla planks");
+            generation[0] = RecipeIndexService.generation();
+            reloadPreference(List.of("minecraft"));
+        });
+        helper.runAfterDelay(15, () -> {
+            assertValueEqual(helper, RecipeIndexService.generation(), generation[0],
+                    "an unchanged preference rebuilt every catalog");
+            reloadPreference(List.of("minecraft:birch_planks"));
+        });
+        helper.runAfterDelay(25, () -> {
+            PatternProviderBlockEntity provider = Objects.requireNonNull(blockEntity(helper, providerPos));
+            assertValueEqual(helper, providedChestPlanks(helper, provider), AEItemKey.of(Items.BIRCH_PLANKS),
+                    "the placed provider did not observe the changed preference");
+            helper.succeed();
+        });
+    }
+
+    @net.minecraft.gametest.framework.AfterBatch(batch = "ingredient_preference")
+    public static void restoreIngredientPreference(net.minecraft.server.level.ServerLevel level) {
+        AeAllPatternCommonConfig.INGREDIENT_PREFERENCE.set(IngredientPreference.DEFAULT_ENTRIES);
+        IngredientPreference.replaceCurrent(IngredientPreference.of(IngredientPreference.DEFAULT_ENTRIES));
+        RecipeIndexService.invalidate();
     }
 
     private static ItemStack rulesMenuAggregate(GameTestHelper helper, String machine, AggregateRecipe... recipes) {
