@@ -1,0 +1,66 @@
+package io.github.langqi99.aeallpattern.aggregate;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Comparator;
+import java.util.List;
+import net.minecraft.resources.ResourceLocation;
+import org.junit.jupiter.api.Test;
+
+class IngredientPreferenceTest {
+    private static final List<String> GLASS = List.of(
+            "minecraft:glass", "minecraft:white_stained_glass", "minecraft:black_stained_glass",
+            "botania:bifrost_perm", "ae2:quartz_glass");
+
+    private static List<String> order(List<String> entries, List<String> declared) {
+        return IngredientPreference.of(entries)
+                .order(declared, ResourceLocation::new, Comparator.naturalOrder());
+    }
+
+    @Test
+    void emptyListKeepsTheOldAlphabeticalOrder() {
+        assertEquals("ae2:quartz_glass", order(List.of(), GLASS).get(0));
+        assertTrue(IngredientPreference.of(List.of()).isEmpty());
+    }
+
+    @Test
+    void modEntryLeadsInDeclaredOrderAndTheRestStaysSorted() {
+        assertEquals(List.of(
+                "minecraft:glass", "minecraft:white_stained_glass", "minecraft:black_stained_glass",
+                "ae2:quartz_glass", "botania:bifrost_perm"), order(List.of("minecraft"), GLASS));
+    }
+
+    @Test
+    void exactIdBeatsItsModWhereverItStands() {
+        List<String> planks = List.of("minecraft:oak_planks", "minecraft:birch_planks");
+        assertEquals("minecraft:birch_planks",
+                order(List.of("minecraft", "minecraft:birch_planks"), planks).get(0));
+    }
+
+    @Test
+    void earlierEntryWinsWithinAGroup() {
+        assertEquals("ae2:quartz_glass", order(List.of("ae2", "minecraft"), GLASS).get(0));
+        assertEquals("botania:bifrost_perm",
+                order(List.of("botania:bifrost_perm", "minecraft:glass"), GLASS).get(0));
+    }
+
+    @Test
+    void sloppyEntriesAreNormalizedAndInvalidOnesIgnored() {
+        assertEquals(IngredientPreference.of(List.of("minecraft")),
+                IngredientPreference.of(List.of(" Minecraft ", "", "not valid!", "a:b:c")));
+        assertTrue(IngredientPreference.isValidEntry(" Minecraft:Glass "));
+        assertFalse(IngredientPreference.isValidEntry("not valid!"));
+        assertFalse(IngredientPreference.isValidEntry(""));
+        assertFalse(IngredientPreference.isValidEntry(":glass"));
+        assertFalse(IngredientPreference.isValidEntry("minecraft:"));
+        assertFalse(IngredientPreference.isValidEntry(7));
+    }
+
+    @Test
+    void withoutARestComparatorTheGivenOrderIsKept() {
+        assertEquals(List.of("ae2:b", "ae2:a"), IngredientPreference.of(List.of("minecraft"))
+                .order(List.of("ae2:b", "ae2:a"), ResourceLocation::new, null));
+    }
+}
