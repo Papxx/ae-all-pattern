@@ -42,9 +42,6 @@ repositories {
     maven { url = 'https://api.modrinth.com/maven' }
     maven { url = 'https://modmaven.dev/' }
     maven { url = 'https://maven.blamejared.com' }
-    // The public endpoint redirects binary artifacts into /releases. Pointing
-    // Gradle there directly avoids resolving only the POM without the mod JAR.
-    maven { url = 'https://maven.blakesmods.com/releases' }
     if (providers.gradleProperty('pack_infinity_extendedae_dir').isPresent()) {
         // Local-only: the pack's ExtendedAE 1.4.21 jar is not published on Modrinth.
         ivy {
