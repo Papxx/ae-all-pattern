@@ -292,7 +292,7 @@
     3. Call `expand(stack, level)`, which migrates.
     4. Assert that the same set of `ModDataComponents.getVirtualPatternId` values is published.
   - `excludeRuleRemovesMatchingChildren`: with an `EXCLUDE @minecraft` rule on a vanilla crafting aggregate, `expand` publishes 0 children whose primary output is in the `minecraft` namespace. With the rule removed, the count is back to the original.
-  - `optionRuleChangesOnlyMatchingChild`: a `SET_OPTIONS` rule with bit 13 (`ignoreInputComponents`) on, matched to one recipe's output, changes that child's virtual id and leaves every other child's id untouched.
+  - `optionRuleChangesOnlyMatchingChild`: a `SET_OPTIONS` rule with bit 13 (`ignoreInputComponents`) on, matched to one recipe's output, changes the options of that child only. The ids of all children change, because each one carries the `:rules=` suffix.
   - `ruleChangeRepublishes`: the `CacheKey` differs before and after adding a rule (assert through `expand` returning a new list instance with different ids).
 - [ ] **Step 2: Run** `./gradlew runGameTestServer`. Expected: FAIL.
 - [ ] **Step 3: Implement** `CompiledRules` and the expander changes. Remove the `AggregatePatternSelection` reconciliation from `resolveContext`, because the store does it now.

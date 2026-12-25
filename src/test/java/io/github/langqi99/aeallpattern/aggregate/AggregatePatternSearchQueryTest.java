@@ -15,6 +15,7 @@ import java.util.Map;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.material.Fluids;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -112,6 +113,13 @@ class AggregatePatternSearchQueryTest {
         assertFalse(AggregatePatternSearch.globMatches("*/copper", "forge:ingots/copper_alloy"));
         assertTrue(AggregatePatternSearch.globMatches("forge:*/iron", "forge:nuggets/iron"));
         assertFalse(AggregatePatternSearch.globMatches("forge:*/iron", "c:nuggets/iron"));
+    }
+
+    /** The guide names it as the query of a rule for the whole pattern. */
+    @Test
+    void loneEqualsSignMatchesEverything() {
+        assertTrue(AggregatePatternSearch.matchesStack(AEItemKey.of(Items.IRON_INGOT), "="));
+        assertTrue(AggregatePatternSearch.matchesStack(AEFluidKey.of(Fluids.WATER), "="));
     }
 
     @Test

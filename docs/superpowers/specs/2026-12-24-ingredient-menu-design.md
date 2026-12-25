@@ -63,7 +63,9 @@ order of the ingredients, and one choice for the whole pattern covers every reci
 
 - An ingredient takes the first item of the recipe's own list that it accepts, else the first item of the
   pattern's list that it accepts, else the automatic item (the config list, as today).
-- Picking an item removes the other items this ingredient accepts from that list and puts the new one first.
+- Picking an item for one recipe removes the other items this ingredient accepts from that list and puts the new
+  one first. Picking one for the whole pattern keeps the earlier picks behind it, because other recipes may accept
+  only those. **Automatic** removes every item this ingredient accepts from the list of its scope.
 - Items are compared with their NBT. An item without NBT equals a fresh item: a new pickaxe in a recipe
   carries `Damage: 0`, the same pickaxe from a tag carries nothing.
 - Never chosen: a product of the recipe, the ingredients of a result that copies their data (armor trims),
