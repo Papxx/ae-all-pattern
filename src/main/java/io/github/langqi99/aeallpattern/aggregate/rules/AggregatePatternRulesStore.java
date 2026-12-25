@@ -15,11 +15,16 @@ public final class AggregatePatternRulesStore {
      * migrated and its key cleared. The result is written back only when it
      * differs from what is stored, and nothing is stored for an empty result. A stored value
      * that cannot be decoded is left untouched (with any legacy key) and loads as empty.
+     * Without any current id the catalog is not known: the item stays as it is, stored rules are
+     * returned unchanged and a legacy selection waits for its migration.
      */
     public static AggregatePatternRules load(ItemStack stack, Collection<String> currentIds) {
         AggregatePatternRules stored = ModDataComponents.getAggregatePatternRules(stack);
         if (stored == null && ModDataComponents.hasAggregatePatternRules(stack)) {
             return AggregatePatternRules.EMPTY;
+        }
+        if (currentIds.isEmpty()) {
+            return stored == null ? AggregatePatternRules.EMPTY : stored;
         }
         AggregatePatternRules result;
         if (stored != null) {

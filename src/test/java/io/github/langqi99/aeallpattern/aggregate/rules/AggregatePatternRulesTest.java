@@ -358,4 +358,13 @@ class AggregatePatternRulesTest {
         assertFalse(rules.isEmpty());
         assertFalse(rules.hasRulesOrOptions());
     }
+
+    /** A catalog that cannot be read reports no id; nothing may be dropped then. */
+    @Test
+    void reconcilingWithAnUnknownCatalogKeepsEverything() {
+        var rules = AggregatePatternRules.migrate(new AggregatePatternSelection(true, List.of("a")), List.of("a", "b"))
+                .withRecipeOptions("a", OptionOverrides.NONE.with(3, true));
+        assertSame(rules, rules.reconciled(List.of()));
+    }
+
 }

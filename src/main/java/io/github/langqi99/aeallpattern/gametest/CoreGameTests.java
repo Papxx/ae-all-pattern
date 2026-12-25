@@ -5741,6 +5741,99 @@ public final class CoreGameTests {
         });
     }
 
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void unknownCatalogLeavesRulesAndOldSelectionAlone(GameTestHelper helper) {
+        List<String> ids = List.of("a", "b", "c");
+        ItemStack stored = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        AggregatePatternRules rules = AggregatePatternRules.EMPTY
+                .withManual("a", ManualState.FORCED_OFF)
+                .withRecipeOptions("b", OptionOverrides.NONE.with(3, true))
+                .withIngredients(forRecipe("c", Items.BIRCH_PLANKS));
+        ModDataComponents.setAggregatePatternRules(stored, rules);
+        ModDataComponents.setAggregatePatternSelection(stored, new AggregatePatternSelection(false, List.of("c")));
+        net.minecraft.nbt.CompoundTag storedTag = stored.getTag().copy();
+        assertValueEqual(helper, AggregatePatternRulesStore.load(stored, List.of()), rules, "rules were dropped");
+        assertValueEqual(helper, stored.getTag(), storedTag, "the item was rewritten");
+
+        ItemStack allOn = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePatternSelection(allOn, new AggregatePatternSelection(false, List.of("b")));
+        ItemStack allOff = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePatternSelection(allOff, new AggregatePatternSelection(true, List.of("a")));
+        for (ItemStack old : List.of(allOn, allOff)) {
+            net.minecraft.nbt.CompoundTag before = old.getTag().copy();
+            helper.assertTrue(AggregatePatternRulesStore.load(old, List.of()).isEmpty(), "migrated without ids");
+            assertValueEqual(helper, old.getTag(), before, "the old selection was touched");
+        }
+        AggregatePatternRules on = AggregatePatternRulesStore.load(allOn, ids);
+        assertValueEqual(helper, ids.stream().map(on::manualState).toList(),
+                List.of(ManualState.FOLLOW, ManualState.FORCED_OFF, ManualState.FOLLOW), "all on with exceptions");
+        AggregatePatternRules off = AggregatePatternRulesStore.load(allOff, ids);
+        assertValueEqual(helper, ids.stream().map(off::manualState).toList(),
+                List.of(ManualState.FORCED_ON, ManualState.FORCED_OFF, ManualState.FORCED_OFF),
+                "all off with exceptions");
+        helper.succeed();
+    }
+
+    /** A pack update can remove an item; the rescan that follows must find the settings again. */
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void unreadableCatalogKeepsSettingsForTheRescan(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var library = AggregatePatternLibrary.get(server);
+        ResourceLocation catalyst = new ResourceLocation("aeallpattern", "lost_recipe_machine");
+        String machine = "block.aeallpattern.lost_recipe_machine";
+        List<AggregateRecipe> scanned = List.of(
+                scannedRecipe("lost-1-raw", "kjs/lost", Items.RAW_IRON, 1),
+                scannedRecipe("lost-1-nugget", "kjs/lost_2", Items.IRON_NUGGET, 1),
+                scannedRecipe("lost-1-gold", "lost/gold", Items.GOLD_NUGGET, 1));
+        AggregatePatternRef ref = library.put(server, catalyst, machine, scanned);
+        loseRecipes(helper, ref.libraryId(), scanned.subList(0, 2));
+        helper.assertTrue(library.recipes(server, ref.libraryId()).isEmpty(), "an incomplete catalog was returned");
+
+        ItemStack aggregate = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(aggregate, ref);
+        AggregatePatternRules rules = AggregatePatternRules.EMPTY
+                .withManual("lost-1-raw", ManualState.FORCED_OFF)
+                .withRecipeOptions("lost-1-nugget", OptionOverrides.NONE.with(3, true));
+        ModDataComponents.setAggregatePatternRules(aggregate, rules);
+
+        AggregatePatternExpander.expand(aggregate, helper.getLevel());
+        assertValueEqual(helper, ModDataComponents.getAggregatePatternRules(aggregate), rules,
+                "publishing dropped the settings");
+        var player = filterMenuPlayer(helper, aggregate);
+        ModItems.AGGREGATE_PATTERN.get().use(helper.getLevel(), player, InteractionHand.MAIN_HAND);
+        assertValueEqual(helper, ModDataComponents.getAggregatePatternRules(aggregate), rules,
+                "opening the menu dropped the settings");
+        filterSelectionMenu(player, aggregate, helper).editRule(player, new AggregateRuleEditPayload(
+                AggregateRuleEditPayload.Op.ADD, 0, new RecipeRule(
+                        "@minecraft", AggregateSearchMode.OUTPUTS, RuleAction.EXCLUDE, OptionOverrides.NONE)));
+        assertValueEqual(helper, ModDataComponents.getAggregatePatternRules(aggregate), rules,
+                "an edit without a catalog was stored");
+
+        library.replace(server, ref.libraryId(), catalyst, machine, List.of(
+                scannedRecipe("lost-2-nugget", "kjs/lost", Items.IRON_NUGGET, 1),
+                scannedRecipe("lost-2-raw", "kjs/lost_2", Items.RAW_IRON, 1)));
+        AggregatePatternExpander.clearCaches();
+        assertValueEqual(helper, firstInputs(AggregatePatternExpander.expand(aggregate, helper.getLevel())),
+                List.of(Items.IRON_NUGGET), "the pin no longer matches after the rescan");
+        assertValueEqual(helper, ModDataComponents.getAggregatePatternRules(aggregate), rules,
+                "the rescan lost settings");
+        helper.succeed();
+    }
+
+    /** Rewrites the only page of a catalog without some recipes, as a load that skips them would see it. */
+    private static void loseRecipes(GameTestHelper helper, UUID libraryId, List<AggregateRecipe> readable) {
+        try {
+            Class<?> pageType = Class.forName(AggregatePatternLibrary.class.getName() + "$Page");
+            var constructor = pageType.getDeclaredConstructor(List.class);
+            constructor.setAccessible(true);
+            helper.getLevel().getServer().overworld().getDataStorage().set(
+                    AeAllPattern.MOD_ID + "_aggregate_" + libraryId.toString().replace("-", "") + "_0",
+                    (net.minecraft.world.level.saveddata.SavedData) constructor.newInstance(readable));
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Unable to rewrite the library page", error);
+        }
+    }
+
     private static ItemStack rulesMenuAggregate(GameTestHelper helper, String machine, AggregateRecipe... recipes) {
         net.minecraft.server.MinecraftServer server = helper.getLevel().getServer();
         AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(

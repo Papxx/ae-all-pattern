@@ -742,7 +742,8 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
             return;
         }
         Set<String> currentIds = catalogById().keySet();
-        if (!holdsOwnPattern(stack, currentIds)) {
+        // Without a catalog new rules would replace an old selection that waits for its migration.
+        if (currentIds.isEmpty() || !holdsOwnPattern(stack, currentIds)) {
             return;
         }
         rules = updated.reconciled(currentIds);

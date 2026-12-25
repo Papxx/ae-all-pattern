@@ -108,8 +108,10 @@ public final class AggregatePatternLibrary extends SavedData {
             ResourceLocation catalystId,
             String machineTranslationKey,
             List<AggregateRecipe> scanned) {
-        List<AggregateRecipe> recipes =
-                StableRecipeIds.carryOver(recipes(server, libraryId).orElse(List.of()), scanned);
+        // Every readable recipe keeps its id, also when the catalog as a whole cannot be read.
+        Entry previous = entries.get(libraryId);
+        List<AggregateRecipe> recipes = StableRecipeIds.carryOver(
+                previous == null ? List.of() : readableRecipes(server, previous), scanned);
         String hash = contentHash(scanned, recipes);
         int pageCount = ceilDiv(recipes.size(), PAGE_SIZE);
         var storage = server.overworld().getDataStorage();
@@ -128,25 +130,32 @@ public final class AggregatePatternLibrary extends SavedData {
         return updated.toRef();
     }
 
+    /** The whole catalog; empty unless every recipe can be read. */
     public Optional<List<AggregateRecipe>> recipes(MinecraftServer server, UUID libraryId) {
         Entry entry = entries.get(libraryId);
         if (entry == null) {
             return Optional.empty();
         }
-        List<AggregateRecipe> recipes = new ArrayList<>(entry.recipeCount());
-        var storage = server.overworld().getDataStorage();
-        for (int pageIndex = 0; pageIndex < entry.pageCount(); pageIndex++) {
-            Page page = storage.get(Page::load, pageName(libraryId, pageIndex));
-            if (page == null) {
-                AeAllPattern.LOGGER.warn("Missing aggregate pattern page {} for {}", pageIndex, libraryId);
-                return Optional.empty();
-            }
-            recipes.addAll(page.recipes());
-        }
+        List<AggregateRecipe> recipes = readableRecipes(server, entry);
         if (recipes.size() != entry.recipeCount()) {
             return Optional.empty();
         }
         return Optional.of(List.copyOf(recipes));
+    }
+
+    /** The recipes of all pages that can be read; missing pages and unreadable recipes are left out. */
+    private List<AggregateRecipe> readableRecipes(MinecraftServer server, Entry entry) {
+        List<AggregateRecipe> recipes = new ArrayList<>(entry.recipeCount());
+        var storage = server.overworld().getDataStorage();
+        for (int pageIndex = 0; pageIndex < entry.pageCount(); pageIndex++) {
+            Page page = storage.get(Page::load, pageName(entry.libraryId(), pageIndex));
+            if (page == null) {
+                AeAllPattern.LOGGER.warn("Missing aggregate pattern page {} for {}", pageIndex, entry.libraryId());
+            } else {
+                recipes.addAll(page.recipes());
+            }
+        }
+        return recipes;
     }
 
     /**

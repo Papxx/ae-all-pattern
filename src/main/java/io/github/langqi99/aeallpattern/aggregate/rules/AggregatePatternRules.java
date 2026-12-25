@@ -312,8 +312,14 @@ public record AggregatePatternRules(
     /**
      * Drops manual states, per-recipe options, ingredient choices and baseline hashes of recipe ids
      * that are no longer present; returns this when nothing was dropped.
+     *
+     * <p>No id at all means that the catalog is not known, for example after a pack update made one
+     * recipe unreadable, so nothing is dropped: the rescan that follows finds the settings again.</p>
      */
     public AggregatePatternRules reconciled(Collection<String> currentIds) {
+        if (currentIds.isEmpty()) {
+            return this;
+        }
         Collection<String> current = currentIds instanceof Set<?> ? currentIds : new HashSet<>(currentIds);
         Map<String, Boolean> keptManual = new LinkedHashMap<>(manual);
         Map<String, OptionOverrides> keptOptions = new LinkedHashMap<>(recipeOptions);
