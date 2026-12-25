@@ -1,13 +1,18 @@
 package io.github.langqi99.aeallpattern.client;
 
 import io.github.langqi99.aeallpattern.aggregate.AggregateSearchMode;
+import io.github.langqi99.aeallpattern.aggregate.IngredientRow;
 import io.github.langqi99.aeallpattern.aggregate.rules.OptionOverrides;
 import io.github.langqi99.aeallpattern.aggregate.rules.RecipeRule;
 import io.github.langqi99.aeallpattern.aggregate.rules.RuleAction;
+import io.github.langqi99.aeallpattern.network.AggregateIngredientChoicePayload;
+import io.github.langqi99.aeallpattern.network.AggregateIngredientsRequestPayload;
 import io.github.langqi99.aeallpattern.network.AggregateRecipeOptionsPayload;
 import io.github.langqi99.aeallpattern.network.AggregateRuleEditPayload;
 import io.github.langqi99.aeallpattern.network.AggregateRulePreviewPayload;
 import io.github.langqi99.aeallpattern.network.BindingNetwork;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.minecraft.client.Minecraft;
@@ -20,7 +25,8 @@ import org.jetbrains.annotations.NotNull;
 
 /**
  * Sub-screen of the aggregate pattern screen: edits one rule (query, scope, action, option
- * overrides) or the own option overrides of one recipe. Closing returns to the same parent screen.
+ * overrides) or the ingredients and own option overrides of one recipe. Closing returns to the same
+ * parent screen.
  */
 public final class RuleEditorScreen extends Screen {
     /** Option labels by bit index 0-13 of {@code AggregatePatternOptions.flags()}. */
@@ -46,6 +52,15 @@ public final class RuleEditorScreen extends Screen {
     private static final int OPTION_COLUMNS = 3;
     private static final int ROW = 18;
     private static final String KEY = "gui.aeallpattern.aggregate_rules.editor.";
+    static final int PANEL_FILL = 0xFFC6C6D0;
+    static final int PANEL_OUTLINE = 0xFF777789;
+    static final int TEXT_COLOR = 0xFF303044;
+    private static final int TITLE_TOOLTIP_WIDTH = 200;
+    private static final int INGREDIENT_LABEL_Y = 24;
+    private static final int INGREDIENTS_Y = 35;
+    private static final int INGREDIENT_PITCH = 20;
+    /** As many as fit between the insets; two lines hold the most rows the server sends. */
+    private static final int INGREDIENT_COLUMNS = 15;
 
     private final AggregatePatternSelectionScreen parent;
     private final boolean recipeMode;
@@ -56,6 +71,13 @@ public final class RuleEditorScreen extends Screen {
     private AggregateSearchMode scope;
     private RuleAction action;
     private OptionOverrides overrides;
+    private final OptionOverrides openedOverrides;
+    private final UUID ingredientRequestId = UUID.randomUUID();
+    /** The ingredients as the server sent them; null until its answer is there. */
+    @Nullable
+    private List<IngredientRow> serverRows;
+    /** The ingredients as edited in this window. */
+    private final List<IngredientRow> rows = new ArrayList<>();
 
     private EditBox queryBox;
     private Button saveButton;
@@ -82,6 +104,7 @@ public final class RuleEditorScreen extends Screen {
         this.scope = scope;
         this.action = action;
         this.overrides = overrides;
+        this.openedOverrides = overrides;
         this.previewDirty = !recipeMode && !query.isBlank();
     }
 
@@ -94,12 +117,15 @@ public final class RuleEditorScreen extends Screen {
                 parent, title, false, index, null, query, scope, action, overrides));
     }
 
-    /** Opens the editor for the own option overrides of one recipe. */
+    /** Opens the editor for the ingredients and own option overrides of one recipe. */
     public static void openForRecipe(
             AggregatePatternSelectionScreen parent, String patternId, Component title, OptionOverrides current) {
-        Minecraft.getInstance().setScreen(new RuleEditorScreen(
+        RuleEditorScreen screen = new RuleEditorScreen(
                 parent, title, true, -1, patternId, "", AggregateSearchMode.OUTPUTS, RuleAction.SET_OPTIONS,
-                current));
+                current);
+        // Asked here and not in init(), which runs again after every resize and after the picker.
+        BindingNetwork.sendToServer(new AggregateIngredientsRequestPayload(screen.ingredientRequestId, patternId));
+        Minecraft.getInstance().setScreen(screen);
     }
 
     private boolean showOptions() {
@@ -113,7 +139,9 @@ public final class RuleEditorScreen extends Screen {
         int scopeY = queryY + 24;
         int actionY = scopeY + 24;
         countY = actionY + 24;
-        int optionsY = recipeMode ? 28 : countY + 14;
+        int lines = ingredientLines();
+        int recipeOptionsY = lines == 0 ? 28 : INGREDIENTS_Y + lines * INGREDIENT_PITCH + 4;
+        int optionsY = recipeMode ? recipeOptionsY : countY + 14;
         int optionRows = (OPTION_KEYS.length + OPTION_COLUMNS - 1) / OPTION_COLUMNS;
         int buttonsY = optionsY + (showOptions() ? optionRows * ROW : 0) + 6;
         panelHeight = buttonsY + 28;
@@ -138,17 +166,18 @@ public final class RuleEditorScreen extends Screen {
                     })
                     .bounds(left + 10, top + actionY, PANEL_WIDTH - 20, 18).build());
         }
+        addIngredientSlots();
         if (showOptions()) {
             addOptionButtons(top + optionsY);
         }
         int buttonWidth = recipeMode ? (PANEL_WIDTH - 20 - 8) / 3 : (PANEL_WIDTH - 20 - 4) / 2;
         int bx = left + 10;
         if (recipeMode) {
-            addRenderableWidget(Button.builder(Component.translatable(KEY + "reset_recipe"), button -> {
-                        overrides = OptionOverrides.NONE;
-                        rebuildWidgets();
-                    })
+            Button reset = addRenderableWidget(Button.builder(
+                            Component.translatable(KEY + "reset_recipe"), button -> resetRecipe())
                     .bounds(bx, top + buttonsY, buttonWidth, 20).build());
+            // Without the ingredients there is nothing to take their own choices from.
+            reset.active = serverRows != null;
             bx += buttonWidth + 4;
         }
         saveButton = addRenderableWidget(Button.builder(Component.translatable(KEY + "save"), button -> save())
@@ -160,6 +189,33 @@ public final class RuleEditorScreen extends Screen {
         if (queryBox != null) {
             setInitialFocus(queryBox);
         }
+    }
+
+    /** Lines of ingredient slots; one while the answer is pending, none for a recipe without any. */
+    private int ingredientLines() {
+        if (!recipeMode) {
+            return 0;
+        }
+        return serverRows == null ? 1 : (rows.size() + INGREDIENT_COLUMNS - 1) / INGREDIENT_COLUMNS;
+    }
+
+    private void addIngredientSlots() {
+        for (int index = 0; index < rows.size(); index++) {
+            int rowIndex = index;
+            addRenderableWidget(new IngredientSlotButton(
+                    left + 10 + index % INGREDIENT_COLUMNS * INGREDIENT_PITCH,
+                    top + INGREDIENTS_Y + index / INGREDIENT_COLUMNS * INGREDIENT_PITCH,
+                    rows.get(index),
+                    () -> minecraft.setScreen(new IngredientPickerScreen(
+                            this, rows.get(rowIndex), picked -> rows.set(rowIndex, picked)))));
+        }
+    }
+
+    private void resetRecipe() {
+        overrides = OptionOverrides.NONE;
+        rows.clear();
+        serverRows.forEach(row -> rows.add(row.clear(false)));
+        rebuildWidgets();
     }
 
     private Component actionLabel() {
@@ -204,6 +260,13 @@ public final class RuleEditorScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
+        if (recipeMode && serverRows == null) {
+            serverRows = parent.getMenu().ingredients(ingredientRequestId);
+            if (serverRows != null) {
+                rows.addAll(serverRows);
+                rebuildWidgets();
+            }
+        }
         if (!recipeMode && previewDirty && System.currentTimeMillis() - lastChangeAt >= PREVIEW_DEBOUNCE_MS) {
             previewDirty = false;
             if (!query.isBlank()) {
@@ -237,7 +300,13 @@ public final class RuleEditorScreen extends Screen {
 
     private void save() {
         if (recipeMode) {
-            BindingNetwork.sendToServer(new AggregateRecipeOptionsPayload(patternId, overrides));
+            if (!overrides.equals(openedOverrides)) {
+                BindingNetwork.sendToServer(new AggregateRecipeOptionsPayload(patternId, overrides));
+            }
+            List<AggregateIngredientChoicePayload.Change> changes = ingredientChanges();
+            if (!changes.isEmpty()) {
+                BindingNetwork.sendToServer(new AggregateIngredientChoicePayload(patternId, changes));
+            }
         } else {
             RecipeRule rule = new RecipeRule(query, scope, action, overrides);
             BindingNetwork.sendToServer(new AggregateRuleEditPayload(
@@ -245,6 +314,19 @@ public final class RuleEditorScreen extends Screen {
                     ruleIndex, rule));
         }
         onClose();
+    }
+
+    /** The rows that differ from what the server sent. */
+    private List<AggregateIngredientChoicePayload.Change> ingredientChanges() {
+        List<AggregateIngredientChoicePayload.Change> changes = new ArrayList<>();
+        for (int index = 0; index < rows.size(); index++) {
+            IngredientRow row = rows.get(index);
+            if (!row.equals(serverRows.get(index))) {
+                changes.add(new AggregateIngredientChoicePayload.Change(
+                        row.slot(), row.recipeChoice(), row.patternChoice()));
+            }
+        }
+        return changes;
     }
 
     @Override
@@ -260,13 +342,30 @@ public final class RuleEditorScreen extends Screen {
     @Override
     public void render(@NotNull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics);
-        graphics.fill(left, top, left + PANEL_WIDTH, top + panelHeight, 0xFFC6C6D0);
-        graphics.renderOutline(left, top, PANEL_WIDTH, panelHeight, 0xFF777789);
-        graphics.drawString(font, title, left + 10, top + 9, 0xFF303044, false);
+        graphics.fill(left, top, left + PANEL_WIDTH, top + panelHeight, PANEL_FILL);
+        graphics.renderOutline(left, top, PANEL_WIDTH, panelHeight, PANEL_OUTLINE);
+        // A recipe title ends in an item name, which can be longer than the window.
+        int titleWidth = PANEL_WIDTH - 20;
+        boolean cut = font.width(title) > titleWidth;
+        String visibleTitle = cut
+                ? font.plainSubstrByWidth(title.getString(), titleWidth - font.width("…")) + "…"
+                : title.getString();
+        graphics.drawString(font, visibleTitle, left + 10, top + 9, TEXT_COLOR, false);
         if (!recipeMode) {
-            graphics.drawString(font, countLine(), left + 10, top + countY + 4, 0xFF303044, false);
+            graphics.drawString(font, countLine(), left + 10, top + countY + 4, TEXT_COLOR, false);
+        }
+        if (ingredientLines() > 0) {
+            graphics.drawString(font, Component.translatable(KEY + "ingredients"),
+                    left + 10, top + INGREDIENT_LABEL_Y, TEXT_COLOR, false);
+            if (serverRows == null) {
+                graphics.drawString(font, "…", left + 10, top + INGREDIENTS_Y + 5, TEXT_COLOR, false);
+            }
         }
         super.render(graphics, mouseX, mouseY, partialTick);
+        if (cut && mouseX >= left + 10 && mouseX < left + 10 + titleWidth
+                && mouseY >= top + 6 && mouseY < top + 20) {
+            graphics.renderTooltip(font, font.split(title, TITLE_TOOLTIP_WIDTH), mouseX, mouseY);
+        }
     }
 
     private Component countLine() {

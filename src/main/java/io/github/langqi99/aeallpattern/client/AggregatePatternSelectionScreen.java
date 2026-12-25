@@ -74,17 +74,17 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     private static final int PAGE_LABEL_WIDTH = 48;
     private static final int PAGE_CONTROL_GAP = 2;
 
-    private static final int SELECTED_FILL = 0xFFC7DFE2;
-    private static final int SELECTED_FILL_HOVER = 0xFFD9EEF0;
-    private static final int SELECTED_OUTLINE = 0xFF2F929D;
-    private static final int UNSELECTED_FILL = 0xFFADB1C2;
-    private static final int UNSELECTED_FILL_HOVER = 0xFFC2C5D2;
-    private static final int UNSELECTED_OUTLINE = 0xFF77798B;
+    static final int SELECTED_FILL = 0xFFC7DFE2;
+    static final int SELECTED_FILL_HOVER = 0xFFD9EEF0;
+    static final int SELECTED_OUTLINE = 0xFF2F929D;
+    static final int UNSELECTED_FILL = 0xFFADB1C2;
+    static final int UNSELECTED_FILL_HOVER = 0xFFC2C5D2;
+    static final int UNSELECTED_OUTLINE = 0xFF77798B;
     private static final int PANEL_BG = 0xFFC9CAD4;
     private static final int PANEL_BORDER = 0xFF454559;
     private static final int PANEL_INNER = 0xFFF0F0F5;
-    private static final int SCROLLBAR_TRACK = 0xFFA7A9B8;
-    private static final int SCROLLBAR_THUMB = 0xFF686A7D;
+    static final int SCROLLBAR_TRACK = 0xFFA7A9B8;
+    static final int SCROLLBAR_THUMB = 0xFF686A7D;
     private static final int SEARCH_FILL = 0xFFAEB3C7;
     private static final int SEARCH_OUTLINE = 0xFF686A7D;
     private static final int MARKER_RULE_EXCLUDED = 0xFFC03030;
@@ -92,6 +92,8 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     private static final int MARKER_FORCED_OFF = 0xFF8A8A96;
     private static final int MARKER_RECIPE_OPTIONS = 0xFFD08A20;
     private static final String RULES_KEY = "gui.aeallpattern.aggregate_rules.";
+    /** Tooltip lines that fit into 240 GUI pixels, the smallest screen height. */
+    private static final int MAX_TOOLTIP_LINES = 23;
 
     /** Side tabs top to bottom. */
     private enum MainTab {
@@ -807,7 +809,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         return state != null && !state.published() && state.decider() == RuleEvaluator.Decider.RULE;
     }
 
-    /** Corner markers: red = excluded by a rule, pin = manual state, gear = own recipe options. */
+    /** Corner markers: red = excluded by a rule, pin = manual state, gear = own options or ingredients. */
     private static void renderTileMarkers(
             GuiGraphics graphics, AggregatePatternSelectionMenu.TileState state, boolean ruleExcluded,
             int cellX, int cellY) {
@@ -824,7 +826,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
             graphics.fill(cellX + 1, cellY + 1, cellX + 5, cellY + 5, 0xFF303044);
             graphics.fill(cellX + 2, cellY + 2, cellX + 4, cellY + 4, color);
         }
-        if (!state.recipeOptions().isEmpty()) {
+        if (!state.recipeOptions().isEmpty() || state.ownIngredients()) {
             graphics.fill(cellX + 1, cellY + SLOT_SIZE - 5, cellX + 5, cellY + SLOT_SIZE - 1, 0xFF303044);
             graphics.fill(cellX + 2, cellY + SLOT_SIZE - 4, cellX + 4, cellY + SLOT_SIZE - 2, MARKER_RECIPE_OPTIONS);
         }
@@ -981,6 +983,10 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
                     .withStyle(ChatFormatting.GOLD));
         }
         addRuleTooltipLines(lines, menu.tileState(entryIndex));
+        // The hint is the one line that can go when long ingredient lists fill the screen.
+        if (lines.size() < MAX_TOOLTIP_LINES) {
+            lines.add(Component.translatable(RULES_KEY + "open_recipe").withStyle(ChatFormatting.DARK_GRAY));
+        }
         graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
     }
 
@@ -1004,6 +1010,9 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         if (!state.recipeOptions().isEmpty()) {
             lines.add(Component.translatable(RULES_KEY + "recipe_options", state.recipeOptions().count())
                     .withStyle(ChatFormatting.GOLD));
+        }
+        if (state.ownIngredients()) {
+            lines.add(Component.translatable(RULES_KEY + "own_ingredients").withStyle(ChatFormatting.GOLD));
         }
     }
 
@@ -1099,6 +1108,10 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         boolean showPagination = resultPageCount > 1;
         int countRight = showPagination ? pageControlsStartX() - 4 : imageWidth - 8;
         int countWidth = Math.max(0, countRight - countX);
+        if (font.width(count) > countWidth) {
+            // A cut sentence would read like a wrong number.
+            count = menu.selectedCount() + " / " + menu.totalRecipeCount();
+        }
         String visibleCount = font.plainSubstrByWidth(count, countWidth);
         graphics.drawString(font, visibleCount, countX, imageHeight - 18, 0xFF67677A, false);
 
