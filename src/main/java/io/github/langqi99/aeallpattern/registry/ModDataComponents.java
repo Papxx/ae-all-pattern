@@ -88,6 +88,12 @@ public final class ModDataComponents {
         remove(stack, AGGREGATE_PATTERN_SELECTION);
     }
 
+    /** The raw value or null. Every write puts a new tag there, so comparing references shows a write. */
+    public static @Nullable Tag getAggregatePatternSelectionTag(ItemStack stack) {
+        CompoundTag root = root(stack);
+        return root == null ? null : root.get(AGGREGATE_PATTERN_SELECTION);
+    }
+
     /** Hash of the selection as this version last stored it; older versions leave the key alone. */
     public static OptionalInt getAggregatePatternSelectionHash(ItemStack stack) {
         CompoundTag root = root(stack);

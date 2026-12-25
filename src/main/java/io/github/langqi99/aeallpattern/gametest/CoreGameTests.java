@@ -6009,6 +6009,18 @@ public final class CoreGameTests {
             chunk.setUnsaved(false);
             logic.updatePatterns();
             helper.assertFalse(chunk.isUnsaved(), "a pattern that is up to date was saved again");
+
+            // An older version lost the key. It comes back with the hash it had before.
+            ModDataComponents.clearAggregatePatternSelection(stored);
+            chunk.setUnsaved(false);
+            logic.updatePatterns();
+            assertValueEqual(helper, ModDataComponents.getAggregatePatternSelection(stored),
+                    new AggregatePatternSelection(false, List.of("saved-off")), "the old selection key stayed away");
+            helper.assertTrue(chunk.isUnsaved(), "the restored selection key would not reach the disk");
+
+            chunk.setUnsaved(false);
+            logic.updatePatterns();
+            helper.assertFalse(chunk.isUnsaved(), "a restored pattern was saved again");
             chunk.setUnsaved(true);
             helper.succeed();
         });

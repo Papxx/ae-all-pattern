@@ -137,8 +137,8 @@ class AggregatePatternRulesStoreTest {
                 message + ": old key present");
         assertEquals(expected.isAllEnabled() ? null : expected,
                 ModDataComponents.getAggregatePatternSelection(stack), message + ": old key");
-        int idHashes = expected.ids().stream().mapToInt(String::hashCode).sum();
-        assertEquals(OptionalInt.of(31 * idHashes + Boolean.hashCode(expected.inverted())),
+        int idsHash = expected.ids().stream().sorted().toList().hashCode();
+        assertEquals(OptionalInt.of(31 * idsHash + Boolean.hashCode(expected.inverted())),
                 ModDataComponents.getAggregatePatternSelectionHash(stack), message + ": hash");
     }
 
@@ -417,6 +417,45 @@ class AggregatePatternRulesStoreTest {
                 assertMirror(ids == IDS ? onlyOn("b", "g") : onlyOn("g", "b"), stack, emptied + " in " + ids);
             }
         }
+    }
+
+    /** Ids share parts of their text, so the hashes of two different lists can have the same sum. */
+    @Test
+    void aChangeToASimilarListIsTakenOver() {
+        List<String> ids = List.of("white_bed", "black_bed", "white_dye", "black_dye", "a", "b", "c", "d", "e", "f");
+        ItemStack stack = betaItem(pinnedOff(List.of("white_bed", "black_dye", "a", "b")));
+        AggregatePatternRulesStore.load(stack, ids);
+        oldVersionToggles(stack, ids, "white_bed", "black_dye", "black_bed", "white_dye");
+
+        assertEquals(pinnedOff(List.of("black_bed", "white_dye", "a", "b")),
+                AggregatePatternRulesStore.load(stack, ids));
+        assertMirror(off("black_bed", "white_dye", "a", "b"), stack, "similar list");
+    }
+
+    /** The item lay in a chest while an older version gave every recipe a new id, and published nothing. */
+    @Test
+    void aPatternWithFewRecipesOnDoesNotPublishAReplacedCatalog() {
+        List<String> replaced = List.of("i", "j", "k");
+        for (AggregatePatternSelection old : List.of(onlyOn("b"), AggregatePatternSelection.NONE_ENABLED)) {
+            ItemStack stack = oldItem(old);
+            AggregatePatternRulesStore.load(stack, IDS);
+
+            assertEquals(List.of(), on(AggregatePatternRulesStore.load(stack, replaced), replaced), "after " + old);
+            assertMirror(AggregatePatternSelection.NONE_ENABLED, stack, "after " + old);
+        }
+    }
+
+    @Test
+    void otherNewRecipesFollowTheRules() {
+        ItemStack fewOn = oldItem(onlyOn("b"));
+        AggregatePatternRulesStore.load(fewOn, IDS);
+        List<String> oneKnown = List.of("a", "new");
+        assertEquals(List.of("new"), on(AggregatePatternRulesStore.load(fewOn, oneKnown), oneKnown));
+
+        ItemStack fewOff = oldItem(off("b"));
+        AggregatePatternRulesStore.load(fewOff, IDS);
+        List<String> replaced = List.of("i", "j", "k");
+        assertEquals(replaced, on(AggregatePatternRulesStore.load(fewOff, replaced), replaced));
     }
 
     @Test

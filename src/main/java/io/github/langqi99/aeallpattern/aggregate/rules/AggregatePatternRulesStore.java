@@ -26,7 +26,8 @@ public final class AggregatePatternRulesStore {
     /**
      * Returns the reconciled rules of {@code stack} and brings its keys up to date. Without stored
      * rules a legacy selection is migrated. Next to stored rules it only counts when an older
-     * version changed it, and then only for the recipes that version switched on or off.
+     * version changed it, and then only for the recipes that version switched on or off. It also
+     * counts when every recipe is new and only a few were on.
      *
      * <p>A rules value that cannot be decoded is left untouched (with any legacy key) and loads as
      * empty. Without any current id the catalog is not known: the item stays as it is, stored rules
@@ -46,7 +47,8 @@ public final class AggregatePatternRulesStore {
         AggregatePatternRules rules;
         if (stored == null) {
             rules = AggregatePatternRules.migrate(legacy, current);
-        } else if (changedByOlderVersion(stack, stored, legacy, current)) {
+        } else if (changedByOlderVersion(stack, stored, legacy, current)
+                || everyRecipeIsNew(stored, legacy, current)) {
             rules = stored.withSelection(legacy, current).reconciled(current);
         } else {
             rules = stored.reconciled(current);
@@ -112,9 +114,15 @@ public final class AggregatePatternRulesStore {
         return !mirror.inverted() || hash(mirror) != saved.getAsInt();
     }
 
+    /** Without a pin that still fits, a pattern with few recipes on would publish the whole catalog. */
+    private static boolean everyRecipeIsNew(
+            AggregatePatternRules stored, @Nullable AggregatePatternSelection legacy, Set<String> currentIds) {
+        return legacy != null && legacy.inverted() && legacy.ids().stream().noneMatch(currentIds::contains)
+                && currentIds.stream().allMatch(id -> stored.manualState(id) == ManualState.FOLLOW);
+    }
+
     /** Stored on items. It does not depend on the order of the ids, because a rescan can change that. */
     private static int hash(AggregatePatternSelection selection) {
-        int idHashes = selection.ids().stream().mapToInt(String::hashCode).sum();
-        return 31 * idHashes + Boolean.hashCode(selection.inverted());
+        return 31 * selection.ids().stream().sorted().toList().hashCode() + Boolean.hashCode(selection.inverted());
     }
 }
