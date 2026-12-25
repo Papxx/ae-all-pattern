@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import javax.annotation.Nullable;
@@ -86,6 +87,7 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
     @Nullable
     private UUID ingredientRequestId;
     private IngredientRow[] receivedRows = new IngredientRow[0];
+    private Consumer<AggregateSearchResultPayload> searchResultReceiver = payload -> { };
     private boolean filteredView;
     private String currentSearchText = "";
     private AggregateSearchMode currentSearchMode = AggregateSearchMode.OUTPUTS;
@@ -350,6 +352,15 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         this.filteredView = filteredView;
         this.totalEntryCount = Math.max(0, totalEntryCount);
         this.selectedEntryCount = io.github.langqi99.aeallpattern.util.CompatMath.clamp(selectedEntryCount, 0, this.totalEntryCount);
+    }
+
+    /** Client side: names the receiver of search results, which has to get them behind another window too. */
+    public void setSearchResultReceiver(Consumer<AggregateSearchResultPayload> receiver) {
+        searchResultReceiver = receiver;
+    }
+
+    public void receiveSearchResult(AggregateSearchResultPayload payload) {
+        searchResultReceiver.accept(payload);
     }
 
     /** Client side: stores the rule list and catalog match counts of the last rules sync. */

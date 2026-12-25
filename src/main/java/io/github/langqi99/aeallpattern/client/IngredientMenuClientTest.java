@@ -37,7 +37,7 @@ final class IngredientMenuClientTest {
 
     private enum Step {
         GIVE_PATTERN, USE_PATTERN, SHOW_RECIPES, OPEN_RECIPE, WAIT_ROWS, OPEN_PICKER, SEARCH, PICK, SAVE,
-        WAIT_TILE, CHECK_SERVER, PASS, DONE
+        WAIT_TILE, CHECK_SERVER, COVER_SEARCH, UNCOVER, PASS, DONE
     }
 
     private static Step step = Step.GIVE_PATTERN;
@@ -135,6 +135,20 @@ final class IngredientMenuClientTest {
             case CHECK_SERVER -> {
                 screenshot(minecraft, "aap-ingredient-tile.png");
                 checkPublished(minecraft);
+                next(Step.COVER_SEARCH);
+            }
+            case COVER_SEARCH -> {
+                // The answer to the new search arrives while the recipe window covers the tiles.
+                AggregatePatternSelectionScreen screen = (AggregatePatternSelectionScreen) minecraft.screen;
+                click(button(minecraft, "gui.aeallpattern.aggregate_selection.search_scope_input"));
+                click(tileX(screen, chestTile(screen)), screen.getGuiTop() + 67, 1);
+                next(Step.UNCOVER);
+            }
+            case UNCOVER -> {
+                require(minecraft.screen instanceof RuleEditorScreen, "the recipe window did not open");
+                minecraft.screen.onClose();
+                require(button(minecraft, "gui.aeallpattern.aggregate_rules.reset_manual").active,
+                        "the answer behind the recipe window was lost");
                 next(Step.PASS);
             }
             case PASS -> {

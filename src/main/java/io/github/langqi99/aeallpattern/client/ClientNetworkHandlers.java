@@ -25,10 +25,9 @@ public final class ClientNetworkHandlers {
 
     public static void handle(AggregateSearchResultPayload payload) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.screen instanceof AggregatePatternSelectionScreen screen
-                && minecraft.player != null
+        if (minecraft.player != null
                 && minecraft.player.containerMenu instanceof AggregatePatternSelectionMenu menu) {
-            screen.receiveSearchResult(payload, menu);
+            menu.receiveSearchResult(payload);
         }
     }
 

@@ -138,6 +138,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
         imageHeight = GRID_TOP + visibleRows * SLOT_PITCH - 1 + BOTTOM_AREA;
         titleLabelX = 30;
         titleLabelY = 10;
+        menu.setSearchResultReceiver(this::receiveSearchResult);
     }
 
     @Override
@@ -608,9 +609,8 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
                 pendingRequestId, searchBox.getValue(), searchMode, Math.max(0, pageIndex)));
     }
 
-    /** Called on the render thread when a search result page arrives. */
-    public void receiveSearchResult(
-            AggregateSearchResultPayload payload, AggregatePatternSelectionMenu menu) {
+    /** Called on the render thread when a search result page arrives, also behind the rule editor. */
+    private void receiveSearchResult(AggregateSearchResultPayload payload) {
         if (!payload.requestId().equals(pendingRequestId)) {
             return; // stale response from an earlier query
         }
