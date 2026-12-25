@@ -228,7 +228,7 @@
   "gui.aeallpattern.aggregate_rules.editor.ingredient.from_recipe": "为此配方选择",
   "gui.aeallpattern.aggregate_rules.editor.ingredient.from_pattern": "为整张样板选择",
   "gui.aeallpattern.aggregate_rules.editor.ingredient.automatic": "自动",
-  "gui.aeallpattern.aggregate_rules.editor.ingredient.automatic.tooltip": "清除选择。之后使用整张样板的选择；如果没有，则由服务端列表决定。",
+  "gui.aeallpattern.aggregate_rules.editor.ingredient.automatic.tooltip": "清除所选范围的选择。仅清除此配方时，之后使用整张样板的选择；否则由服务端列表决定。",
   "gui.aeallpattern.aggregate_rules.editor.ingredient.title": "选择原料",
   "gui.aeallpattern.aggregate_rules.editor.ingredient.search_hint": "搜索物品…",
   "gui.aeallpattern.aggregate_rules.editor.ingredient.no_results": "没有匹配的物品",

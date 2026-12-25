@@ -33,7 +33,7 @@ Die Wahl für das Rezept geht vor der Wahl für das ganze Muster, und beide gehe
 
 ### Bevorzugte Zutaten
 
-Ohne Wahl bestimmt die Server-Einstellung `aggregatePattern.ingredientPreference` für alle Muster, welcher Gegenstand vorne steht. Standardmäßig gehen Vanilla-Gegenstände vor; aus beliebigem Glas wird also einfaches Glas. Bei mehreren Treffern zählt die Reihenfolge im Tag oder in der eingelesenen Liste. Ergänze eine Mod-ID wie `ae2` oder eine Gegenstands-ID wie `minecraft:birch_planks`. Gegenstands-IDs gehen vor Mod-IDs, danach zählt der frühere Eintrag. Passt kein Eintrag, steht meist die alphabetisch erste ID vorne. Der Verwaltungsbildschirm zeigt den verwendeten Gegenstand.
+Ohne Wahl bestimmt die Server-Einstellung `aggregatePattern.ingredientPreference` für alle Muster, welcher Gegenstand vorne steht. Standardmäßig gehen Vanilla-Gegenstände vor; aus beliebigem Glas wird also einfaches Glas. Passen mehrere Gegenstände zum selben Eintrag, zählt die Reihenfolge im Tag oder in der eingelesenen Liste. Ergänze eine Mod-ID wie `ae2` oder eine Gegenstands-ID wie `minecraft:birch_planks`. Gegenstands-IDs gehen vor Mod-IDs, danach zählt der frühere Eintrag. Passt kein Eintrag, steht meist die alphabetisch erste ID vorne. Der Verwaltungsbildschirm zeigt den verwendeten Gegenstand.
 
 Mit Gegenstands-Ersetzung nimmt AE den vorderen Gegenstand zuerst und stellt ihn her, wenn nichts auf Lager ist. Ohne Ersetzung verwenden Werkbank-, Steinsäge- und Schmiedetisch-Rezepte nur diesen. Maschinen-Rezepte nehmen weiter jeden aufgeführten Gegenstand an, außer du wählst einen aus.
 

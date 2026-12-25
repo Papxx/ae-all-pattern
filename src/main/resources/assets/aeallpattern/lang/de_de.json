@@ -228,7 +228,7 @@
   "gui.aeallpattern.aggregate_rules.editor.ingredient.from_recipe": "Für dieses Rezept gewählt",
   "gui.aeallpattern.aggregate_rules.editor.ingredient.from_pattern": "Für das ganze Muster gewählt",
   "gui.aeallpattern.aggregate_rules.editor.ingredient.automatic": "Automatisch",
-  "gui.aeallpattern.aggregate_rules.editor.ingredient.automatic.tooltip": "Entfernt die Wahl. Dann gilt eine Wahl für das ganze Muster, sonst die Liste des Servers.",
+  "gui.aeallpattern.aggregate_rules.editor.ingredient.automatic.tooltip": "Entfernt die Wahl im gewählten Bereich. Beim einzelnen Rezept gilt dann eine Wahl für das ganze Muster, sonst die Liste des Servers.",
   "gui.aeallpattern.aggregate_rules.editor.ingredient.title": "Zutat wählen",
   "gui.aeallpattern.aggregate_rules.editor.ingredient.search_hint": "Gegenstände suchen…",
   "gui.aeallpattern.aggregate_rules.editor.ingredient.no_results": "Keine passenden Gegenstände",

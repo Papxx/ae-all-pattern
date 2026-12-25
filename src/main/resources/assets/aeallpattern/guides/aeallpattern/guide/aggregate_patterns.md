@@ -33,7 +33,7 @@ A choice for the recipe beats a choice for the whole pattern, and both beat the 
 
 ### Preferred ingredients
 
-Without a choice, the server config `aggregatePattern.ingredientPreference` decides which item leads, for all patterns. By default vanilla items lead, so any glass means plain glass. Among several matches, the order of the tag or of the scanned list decides. Add a mod ID such as `ae2` or an item ID such as `minecraft:birch_planks`; item IDs beat mod IDs, then the earlier entry wins. Without a match, usually the first ID in alphabetical order leads. The management panel shows the item that is used.
+Without a choice, the server config `aggregatePattern.ingredientPreference` decides which item leads, for all patterns. By default vanilla items lead, so any glass means plain glass. Among items matched by the same entry, the order of the tag or of the scanned list decides. Add a mod ID such as `ae2` or an item ID such as `minecraft:birch_planks`; item IDs beat mod IDs, then the earlier entry wins. Without a match, usually the first ID in alphabetical order leads. The management panel shows the item that is used.
 
 With item substitution on, AE takes the leading item first and crafts it when nothing is in stock. With it off, crafting, stonecutting and smithing recipes use only the leading item. Machine recipes still accept every listed item, unless you choose one.
 

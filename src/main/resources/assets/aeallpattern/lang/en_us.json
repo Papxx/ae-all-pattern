@@ -228,7 +228,7 @@
   "gui.aeallpattern.aggregate_rules.editor.ingredient.from_recipe": "Chosen for this recipe",
   "gui.aeallpattern.aggregate_rules.editor.ingredient.from_pattern": "Chosen for the whole pattern",
   "gui.aeallpattern.aggregate_rules.editor.ingredient.automatic": "Automatic",
-  "gui.aeallpattern.aggregate_rules.editor.ingredient.automatic.tooltip": "Removes the choice. A choice for the whole pattern then applies, otherwise the server's list.",
+  "gui.aeallpattern.aggregate_rules.editor.ingredient.automatic.tooltip": "Removes the choice in the selected scope. For one recipe, a choice for the whole pattern then applies; otherwise the server's list.",
   "gui.aeallpattern.aggregate_rules.editor.ingredient.title": "Choose ingredient",
   "gui.aeallpattern.aggregate_rules.editor.ingredient.search_hint": "Search items…",
   "gui.aeallpattern.aggregate_rules.editor.ingredient.no_results": "No matching items",
