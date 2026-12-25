@@ -1,11 +1,12 @@
 # Changelog
 
-## 0.2.11-beta.3 - unreleased
+## 0.2.11-beta.4 - unreleased
 
 - Finish running crafting jobs before updating: patterns whose leading ingredient changes get a new definition, and a running job can lose its pattern. With `aggregatePattern.ingredientPreference = []` nearly every recipe keeps its old ingredient. From an earlier 0.2.11 beta, patterns with a "Set options" rule or with options for single recipes are published anew as well. Saved patterns, selections and catalogs stay valid.
 - Aggregate patterns lead with a sensible ingredient when a recipe accepts several. The new config list `aggregatePattern.ingredientPreference` (mod IDs or item IDs, default `["minecraft"]`) replaces the alphabetical choice, which picked Bifrost glass for any glass. Recipes without a match usually keep the old choice. The management screen, the search and the rules show the ingredient the pattern uses, and a changed list takes effect without a restart (LangQi99/ae-all-pattern#53).
 - Choose an ingredient in the pattern itself: right-click a recipe in the management screen, click an ingredient that allows several items and pick one, for this recipe or for the whole pattern. The choice is saved in the pattern item and beats the config list. Of several picks for the whole pattern, a recipe uses the latest one it accepts. With item substitution on, AE takes the chosen item first; with it off, the recipe uses only that item, also in machines.
 - Aggregate patterns: new **Rules** tab. A rule matches recipes by search query and either excludes them or gives them their own encoding options; right-clicking a tile sets options for that recipe alone. Manual pins beat rules, rules also cover recipes added by a later reload or pack update, and each pattern holds up to 32 rules. The existing selection of saved patterns is carried over into pins.
+- Recipes you switched off stay off when you put an older version back, be it 0.2.10 or the original mod, and what you switch there counts when you return. Rules, options of single recipes and chosen ingredients work only from 0.2.11 on. The known limitations list the exceptions.
 - Fix old recipes being published when a catalog was replaced while a pattern was still expanding in the background.
 - The leading ingredient of a tag stays the same after a restart on Forge 47.1.36 to 47.2.5, which load tags in a random order.
 - Aggregate search: `*` works as a wildcard in tags, for example `$*/copper`.

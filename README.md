@@ -50,7 +50,7 @@ Right-click the Linker for its settings: Blocking mode, Smart batching, Auto-ret
 
 Each Aggregate Pattern keeps its own settings. The AE-style management screen searches outputs by default. Choose Inputs, Outputs, or All to control the search scope and publish only the recipes you want. Large catalogs use server-backed pages of 1,024 recipes by default; the search, **Reset manual** and **Search → Rule** always cover the whole catalog.
 
-Your choices are stored on the physical item as recipe IDs. Clicking a tile pins that recipe on or off; unpinned recipes follow the pattern's rules, and recipes without a matching rule are published. After a catalog refresh, removed IDs are discarded and new recipes follow the rules. Patterns from older versions keep their selection: it is carried over into pins the first time the pattern is loaded.
+Your choices are stored on the physical item as recipe IDs. Clicking a tile pins that recipe on or off; unpinned recipes follow the pattern's rules, and recipes without a matching rule are published. After a catalog refresh, removed IDs are discarded and new recipes follow the rules. Patterns from older versions keep their selection: it is carried over into pins the first time the pattern is loaded. If you put 0.2.10 or an older version back, switched-off recipes usually stay off, but rules, options of single recipes and chosen ingredients do not work there; see [known limitations](docs/product/limitations.md) for the exceptions.
 
 | Setting | Effect | Default |
 | --- | --- | :---: |
@@ -107,7 +107,7 @@ The routing engine is bundled inside this mod. Thunderbolt and AE2 Lightning Tec
 
 | Component | Support |
 | --- | --- |
-| AE All Pattern | 0.2.11-beta.3 |
+| AE All Pattern | 0.2.11-beta.4 |
 | Minecraft | 1.20.1 |
 | Mod loader | Forge 47.1.25+ (build: 47.4.20) |
 | Java | 17 |
@@ -170,7 +170,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 
 每张聚合样板独立保存自己的设置。AE 风格的管理界面默认搜索产物，可切换“原料”“产物”或“全部”，并只发布玩家真正需要的配方。大型目录默认按每页 1024 个样板由服务端分页加载；搜索、**重置手动状态**和**搜索 → 规则**始终作用于完整目录。
 
-勾选结果以配方 ID 的形式保存在实体物品中。点击卡片会把该配方固定为开启或关闭；未固定的配方遵循样板的规则，没有匹配规则的配方会被发布。目录刷新后，已删除的 ID 会被清理，新增配方遵循规则。旧版本的样板会保留原有勾选：首次加载时自动转换为固定状态。
+勾选结果以配方 ID 的形式保存在实体物品中。点击卡片会把该配方固定为开启或关闭；未固定的配方遵循样板的规则，没有匹配规则的配方会被发布。目录刷新后，已删除的 ID 会被清理，新增配方遵循规则。旧版本的样板会保留原有勾选：首次加载时自动转换为固定状态。换回 0.2.10 或更早版本时，已关闭的配方通常保持关闭，但规则、单个配方的选项和所选原料在旧版本中不起作用；例外情况见[已知限制](docs/product/limitations.md)。
 
 | 选项 | 作用 | 默认 |
 | --- | --- | :---: |
@@ -227,7 +227,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 
 | 组件 | 支持情况 |
 | --- | --- |
-| AE 全样板 | 0.2.11-beta.3 |
+| AE 全样板 | 0.2.11-beta.4 |
 | Minecraft | 1.20.1 |
 | 模组加载器 | Forge 47.1.25+（编译：47.4.20） |
 | Java | 17 |
