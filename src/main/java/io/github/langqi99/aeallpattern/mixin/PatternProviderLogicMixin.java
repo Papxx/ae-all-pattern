@@ -13,7 +13,9 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternExpander;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternMarkerDetails;
 import io.github.langqi99.aeallpattern.aggregate.AggregateProviderRefreshService;
 import io.github.langqi99.aeallpattern.compat.TechStartPatternCompat;
+import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.Set;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -73,8 +75,13 @@ public abstract class PatternProviderLogicMixin {
                 if (expanded.isEmpty()) {
                     // Cold expansions of large aggregates are spread across ticks with a tiny
                     // budget; the callback re-runs this refresh once the complete list is ready.
+                    OptionalInt selectionHash = ModDataComponents.getAggregatePatternSelectionHash(stack);
                     expanded = AggregatePatternExpander.expandScheduled(
                             stack, level, this::aeallpattern$rerunUpdatePatterns);
+                    // Expanding stored the selection for older versions; nothing else may save this chunk.
+                    if (!selectionHash.equals(ModDataComponents.getAggregatePatternSelectionHash(stack))) {
+                        host.saveChanges();
+                    }
                 }
                 if (expanded.isEmpty()) {
                     var decoded = PatternDetailsHelper.decodePattern(stack, level);

@@ -5981,6 +5981,39 @@ public final class CoreGameTests {
         helper.succeed();
     }
 
+    /** Otherwise the old key of a pattern from an earlier beta is lost with the chunk, and older versions miss it. */
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void providerSavesWhatLoadingAPatternWrote(GameTestHelper helper) {
+        BlockPos providerPos = new BlockPos(1, 1, 1);
+        placePendingProvider(helper, providerPos);
+        ItemStack aggregate = rulesAggregate(helper, "rules_saved_machine", List.of(
+                libraryRefreshRecipe("saved-on", Items.IRON_INGOT), libraryRefreshRecipe("saved-off", Items.GOLD_INGOT),
+                libraryRefreshRecipe("saved-too", Items.COPPER_INGOT)));
+        helper.runAfterDelay(10, () -> {
+            PatternProviderBlockEntity provider = Objects.requireNonNull(blockEntity(helper, providerPos));
+            var logic = provider.getLogic();
+            logic.getPatternInv().setItemDirect(0, aggregate);
+            // As 0.2.11 beta 3 left it: rules, but nothing for older versions.
+            ItemStack stored = logic.getPatternInv().getStackInSlot(0);
+            ModDataComponents.setAggregatePatternRules(stored,
+                    AggregatePatternRules.EMPTY.withManual("saved-off", ManualState.FORCED_OFF));
+
+            // In one step, because other tests change blocks in the same chunk.
+            var chunk = helper.getLevel().getChunkAt(helper.absolutePos(providerPos));
+            chunk.setUnsaved(false);
+            logic.updatePatterns();
+            assertValueEqual(helper, ModDataComponents.getAggregatePatternSelection(stored),
+                    new AggregatePatternSelection(false, List.of("saved-off")), "the old selection key is missing");
+            helper.assertTrue(chunk.isUnsaved(), "the old selection key would not reach the disk");
+
+            chunk.setUnsaved(false);
+            logic.updatePatterns();
+            helper.assertFalse(chunk.isUnsaved(), "a pattern that is up to date was saved again");
+            chunk.setUnsaved(true);
+            helper.succeed();
+        });
+    }
+
     private static void clickTileAndCheck(GameTestHelper helper, net.minecraft.server.level.ServerPlayer player,
             AggregatePatternSelectionMenu menu, String patternId, boolean published, ManualState manual) {
         var before = menu.tileState(entryIndex(menu, patternId));

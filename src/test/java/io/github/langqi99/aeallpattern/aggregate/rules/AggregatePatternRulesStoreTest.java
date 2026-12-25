@@ -13,6 +13,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -136,7 +137,8 @@ class AggregatePatternRulesStoreTest {
                 message + ": old key present");
         assertEquals(expected.isAllEnabled() ? null : expected,
                 ModDataComponents.getAggregatePatternSelection(stack), message + ": old key");
-        assertEquals(OptionalInt.of(31 * expected.ids().hashCode() + Boolean.hashCode(expected.inverted())),
+        int idHashes = expected.ids().stream().mapToInt(String::hashCode).sum();
+        assertEquals(OptionalInt.of(31 * idHashes + Boolean.hashCode(expected.inverted())),
                 ModDataComponents.getAggregatePatternSelectionHash(stack), message + ": hash");
     }
 
@@ -313,12 +315,8 @@ class AggregatePatternRulesStoreTest {
         Map<String, Consumer<ItemStack>> causes = new LinkedHashMap<>();
         causes.put("a beta deleted the old key", ModDataComponents::clearAggregatePatternSelection);
         causes.put("the catalog was unreadable", stack -> oldVersionLoads(stack, List.of()));
-        causes.put("everything is off", stack -> ModDataComponents.setAggregatePatternSelection(
-                stack, AggregatePatternSelection.NONE_ENABLED));
         causes.put("everything is on", stack -> ModDataComponents.setAggregatePatternSelection(
                 stack, AggregatePatternSelection.ALL_ENABLED));
-        causes.put("every current recipe is off", stack -> ModDataComponents.setAggregatePatternSelection(
-                stack, onlyOn("gone")));
         causes.put("every current recipe is on", stack -> ModDataComponents.setAggregatePatternSelection(
                 stack, off("gone")));
         causes.put("there is no hash", stack -> {
@@ -339,6 +337,86 @@ class AggregatePatternRulesStoreTest {
                 assertMirror(rules == settings ? off("b", "c") : onlyOn("b", "g"), stack, cause);
             }
         });
+    }
+
+    /** A version before 0.2.11 that cannot read the catalog once forgets what was off, and its player goes on. */
+    @Test
+    void aListTheOldVersionLostSwitchesNothingOn() {
+        List<String> ids = List.of("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l");
+        AggregatePatternRules fiveOff = pinnedOff(ids.subList(0, 5));
+        for (String clicked : List.of("f", "b")) {
+            ItemStack stack = betaItem(fiveOff);
+            AggregatePatternRulesStore.load(stack, ids);
+            oldVersionLoads(stack, List.of());
+            oldVersionToggles(stack, ids, clicked);
+            assertEquals(off(clicked), ModDataComponents.getAggregatePatternSelection(stack));
+
+            assertEquals(fiveOff.withManual(clicked, ManualState.FORCED_OFF),
+                    AggregatePatternRulesStore.load(stack, ids), clicked + " switched off");
+            assertMirror(clicked.equals("b") ? off("a", "b", "c", "d", "e") : off("a", "b", "c", "d", "e", "f"),
+                    stack, clicked + " switched off");
+        }
+    }
+
+    @Test
+    void switchingOnCountsForUpToHalfOfTheDeselectedRecipes() {
+        AggregatePatternRules fourOff = pinnedOff(List.of("a", "b", "c", "d"));
+        ItemStack two = currentItem(fourOff);
+        oldVersionToggles(two, IDS, "a", "c");
+        assertEquals(pinnedOff(List.of("b", "d")), AggregatePatternRulesStore.load(two, IDS), "two of four");
+        assertMirror(off("b", "d"), two, "two of four");
+
+        ItemStack three = currentItem(fourOff);
+        oldVersionToggles(three, IDS, "a", "b", "c");
+        assertEquals(fourOff, AggregatePatternRulesStore.load(three, IDS), "three of four");
+        assertMirror(off("a", "b", "c", "d"), three, "three of four");
+    }
+
+    /** The old version scanned the machine again and lost the recipe that was on: it publishes nothing. */
+    @Test
+    void theFewRecipesThatWereOnAreGone() {
+        for (List<String> rescanned : List.of(
+                List.of("i", "j", "k"),
+                List.of("a", "c", "d", "e", "f", "g", "h"),
+                List.of("a", "c", "d", "e", "f", "g", "h", "new"))) {
+            ItemStack stack = oldItem(onlyOn("b"));
+            AggregatePatternRulesStore.load(stack, IDS);
+            oldVersionLoads(stack, rescanned);
+            assertEquals(AggregatePatternSelection.NONE_ENABLED,
+                    ModDataComponents.getAggregatePatternSelection(stack));
+
+            assertEquals(List.of(), on(AggregatePatternRulesStore.load(stack, rescanned), rescanned));
+            assertMirror(AggregatePatternSelection.NONE_ENABLED, stack, "catalog " + rescanned);
+        }
+    }
+
+    @Test
+    void switchingEverythingOffCountsWhenFewRecipesWereOff() {
+        ItemStack stack = currentItem(settings);
+        oldVersionToggles(stack, IDS, "a", "d", "e", "f", "g", "h");
+        assertEquals(AggregatePatternSelection.NONE_ENABLED, ModDataComponents.getAggregatePatternSelection(stack));
+
+        AggregatePatternRules taken = AggregatePatternRulesStore.load(stack, IDS);
+        assertEquals(List.of(), on(taken, IDS));
+        assertEquals(settings.rules(), taken.rules());
+        assertMirror(AggregatePatternSelection.NONE_ENABLED, stack, "everything switched off");
+    }
+
+    /** An unreadable catalog also empties a list of the recipes that are on, and nobody switched anything. */
+    @Test
+    void anEmptiedListLosesWhileItsRecipesAreStillThere() {
+        List<String> reordered = new ArrayList<>(IDS);
+        Collections.reverse(reordered);
+        for (AggregatePatternSelection emptied : List.of(AggregatePatternSelection.NONE_ENABLED, onlyOn("gone"))) {
+            for (List<String> ids : List.of(IDS, reordered)) {
+                ItemStack stack = oldItem(onlyOn("b", "g"));
+                AggregatePatternRules rules = AggregatePatternRulesStore.load(stack, IDS);
+                ModDataComponents.setAggregatePatternSelection(stack, emptied);
+
+                assertEquals(rules, AggregatePatternRulesStore.load(stack, ids), emptied + " in " + ids);
+                assertMirror(ids == IDS ? onlyOn("b", "g") : onlyOn("g", "b"), stack, emptied + " in " + ids);
+            }
+        }
     }
 
     @Test

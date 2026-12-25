@@ -46,7 +46,7 @@ public final class AggregatePatternRulesStore {
         AggregatePatternRules rules;
         if (stored == null) {
             rules = AggregatePatternRules.migrate(legacy, current);
-        } else if (changedByOlderVersion(stack, legacy, current)) {
+        } else if (changedByOlderVersion(stack, stored, legacy, current)) {
             rules = stored.withSelection(legacy, current).reconciled(current);
         } else {
             rules = stored.reconciled(current);
@@ -94,22 +94,27 @@ public final class AggregatePatternRulesStore {
     }
 
     /**
-     * Whether an older version changed the legacy selection since {@link #save} wrote it. One that
-     * switches everything on or off does not count: older versions also leave that behind when they
-     * cannot read the catalog.
+     * Whether an older version changed the legacy selection since {@link #save} wrote it. When that
+     * version cannot read the catalog, it switches everything off in a pattern with few recipes on.
+     * This does not count while those recipes are still there. Without them it was a rescan, and
+     * the older version published nothing.
      */
-    private static boolean changedByOlderVersion(
-            ItemStack stack, @Nullable AggregatePatternSelection legacy, Collection<String> currentIds) {
+    private static boolean changedByOlderVersion(ItemStack stack, AggregatePatternRules stored,
+            @Nullable AggregatePatternSelection legacy, Collection<String> currentIds) {
         OptionalInt saved = ModDataComponents.getAggregatePatternSelectionHash(stack);
         if (legacy == null || saved.isEmpty() || saved.getAsInt() == hash(legacy)) {
             return false;
         }
-        AggregatePatternSelection current = legacy.reconciled(currentIds);
-        return !current.isAllEnabled() && !current.isNoneEnabled();
+        if (!legacy.reconciled(currentIds).isNoneEnabled()) {
+            return true;
+        }
+        AggregatePatternSelection mirror = stored.legacySelection(currentIds);
+        return !mirror.inverted() || hash(mirror) != saved.getAsInt();
     }
 
-    /** Stored on items, so it must not depend on how Java hashes a record. */
+    /** Stored on items. It does not depend on the order of the ids, because a rescan can change that. */
     private static int hash(AggregatePatternSelection selection) {
-        return 31 * selection.ids().hashCode() + Boolean.hashCode(selection.inverted());
+        int idHashes = selection.ids().stream().mapToInt(String::hashCode).sum();
+        return 31 * idHashes + Boolean.hashCode(selection.inverted());
     }
 }

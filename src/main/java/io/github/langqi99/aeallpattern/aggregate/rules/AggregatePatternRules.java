@@ -397,6 +397,10 @@ public record AggregatePatternRules(
      * switched off is forced off, one it switched on follows the rules again. Every other state
      * stays, as do rules, options and ingredient choices; returns this when no state differs.
      *
+     * <p>An older version forgets which recipes are off when it cannot read the catalog once. So if
+     * it has more of the recipes that are forced off here on than off, its list was lost, and none
+     * of them is switched on.</p>
+     *
      * <p>Like {@link #migrate}, an inverted selection switches recipes off through the hash
      * baseline, because that can be almost the whole catalog.</p>
      */
@@ -407,23 +411,35 @@ public record AggregatePatternRules(
         listed.forEach(id -> listedHashes.add(id.hashCode()));
         Map<String, Boolean> updated = new LinkedHashMap<>(manual);
         Set<Integer> baseline = new HashSet<>(baselineOff);
+        List<String> switchedOn = new ArrayList<>();
+        int offInBoth = 0;
         boolean changed = false;
         for (String id : currentIds) {
             if (!isValidId(id)) {
                 continue;
             }
             boolean on = selection.inverted() == listed.contains(id);
-            if (on == (manualState(id) != ManualState.FORCED_OFF)) {
-                continue;
+            if (manualState(id) == ManualState.FORCED_OFF) {
+                if (on) {
+                    switchedOn.add(id);
+                } else {
+                    offInBoth++;
+                }
+            } else if (!on) {
+                changed = true;
+                updated.remove(id);
+                if (selection.inverted() && !listedHashes.contains(id.hashCode())) {
+                    baseline.add(id.hashCode());
+                } else {
+                    updated.put(id, false);
+                }
             }
+        }
+        if (!switchedOn.isEmpty() && switchedOn.size() <= offInBoth) {
             changed = true;
-            updated.remove(id);
-            if (on) {
+            for (String id : switchedOn) {
+                updated.remove(id);
                 baseline.remove(id.hashCode());
-            } else if (selection.inverted() && !listedHashes.contains(id.hashCode())) {
-                baseline.add(id.hashCode());
-            } else {
-                updated.put(id, false);
             }
         }
         return changed ? new AggregatePatternRules(rules, updated, recipeOptions, baseline, ingredients) : this;
