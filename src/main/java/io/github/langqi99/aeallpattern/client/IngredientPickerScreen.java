@@ -43,6 +43,7 @@ final class IngredientPickerScreen extends Screen {
     private boolean wholePattern;
     private String search = "";
     private List<AEItemKey> shown;
+    private EditBox searchBox;
     private int scrollRow;
     private boolean draggingScrollbar;
     private int left;
@@ -55,6 +56,11 @@ final class IngredientPickerScreen extends Screen {
         this.onPick = onPick;
         this.wholePattern = row.source() == IngredientRow.Source.PATTERN;
         this.shown = row.candidates();
+        int markedRow = SelectionGridScroll.rowForEntry(shown.indexOf(row.shown()), COLUMNS);
+        if (markedRow >= VISIBLE_ROWS) {
+            scrollRow = SelectionGridScroll.clampRow(
+                    markedRow - VISIBLE_ROWS / 2, shown.size(), COLUMNS, VISIBLE_ROWS);
+        }
     }
 
     /** The candidates that match the search, in the order of the grid. */
@@ -76,7 +82,7 @@ final class IngredientPickerScreen extends Screen {
         left = (width - PANEL_WIDTH) / 2;
         top = Math.max(4, (height - PANEL_HEIGHT) / 2);
         Component hint = Component.translatable(KEY + "search_hint");
-        EditBox searchBox = addRenderableWidget(new EditBox(
+        searchBox = addRenderableWidget(new EditBox(
                 font, left + INSET, top + SEARCH_Y, CONTENT_WIDTH, 16, hint));
         searchBox.setMaxLength(64);
         searchBox.setHint(hint);
@@ -166,7 +172,10 @@ final class IngredientPickerScreen extends Screen {
                 return true;
             }
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        boolean handled = super.mouseClicked(mouseX, mouseY, button);
+        // A click on a scope takes the focus; typing should still search.
+        setFocused(searchBox);
+        return handled;
     }
 
     @Override
