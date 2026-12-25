@@ -24,6 +24,14 @@ import appeng.blockentity.crafting.PatternProviderBlockEntity;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
 import appeng.menu.ISubMenu;
 import appeng.menu.me.crafting.CraftConfirmMenu;
+import appeng.crafting.execution.CraftingCpuHelper;
+import appeng.crafting.inv.ListCraftingInventory;
+import net.minecraft.core.NonNullList;
+import net.minecraft.world.item.crafting.CraftingBookCategory;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
+import java.util.stream.Stream;
+import java.util.Arrays;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternData;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternConfigMenu;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternDecoder;
@@ -3302,7 +3310,7 @@ public final class CoreGameTests {
     }
 
     /** Runs {@code body} with one more recipe; it is removed within the tick, so no other test sees it. */
-    private static void withRecipe(
+    static void withRecipe(
             net.minecraft.server.MinecraftServer server,
             net.minecraft.world.item.crafting.Recipe<?> added,
             Runnable body) {
@@ -5658,6 +5666,79 @@ public final class CoreGameTests {
         AeAllPatternCommonConfig.INGREDIENT_PREFERENCE.set(IngredientPreference.DEFAULT_ENTRIES);
         IngredientPreference.replaceCurrent(IngredientPreference.of(IngredientPreference.DEFAULT_ENTRIES));
         RecipeIndexService.invalidate();
+    }
+
+    /** An ingredient can list an empty stack, such as a tag with air; AE2 then offers a null candidate. */
+    private static final ResourceLocation EMPTY_CANDIDATE_ID =
+            new ResourceLocation("aeallpattern", "empty_candidate");
+
+    static ShapelessRecipe emptyCandidateRecipe() {
+        Ingredient logOrNothing = Ingredient.fromValues(Stream.of(
+                new Ingredient.ItemValue(new ItemStack(Items.OAK_LOG)), new Ingredient.ItemValue(ItemStack.EMPTY)));
+        return new ShapelessRecipe(EMPTY_CANDIDATE_ID, "", CraftingBookCategory.MISC,
+                new ItemStack(Items.DIAMOND), NonNullList.of(Ingredient.EMPTY, logOrNothing));
+    }
+
+    /** A pattern whose first recipe has the empty candidate; it needs {@link #emptyCandidateRecipe} registered. */
+    static ItemStack emptyCandidateAggregate(GameTestHelper helper, String machine) {
+        return rulesMenuAggregate(helper, machine,
+                new AggregateRecipe(machine + "-empty", EMPTY_CANDIDATE_ID, AggregatePatternKind.CRAFTING,
+                        List.of(stack(Items.OAK_LOG, 1)), List.of(stack(Items.DIAMOND, 1)), 1),
+                new AggregateRecipe(machine + "-planks", new ResourceLocation("minecraft", "oak_planks"),
+                        AggregatePatternKind.CRAFTING,
+                        List.of(stack(Items.OAK_LOG, 1)), List.of(stack(Items.OAK_PLANKS, 4)), 1));
+    }
+
+    /** A restored crafting job uses AE2's own pattern, which keeps the null candidate. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void craftingCpuSkipsEmptyCandidatesOfAe2Patterns(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var recipe = emptyCandidateRecipe();
+        withRecipe(level.getServer(), recipe, () -> {
+            ItemStack[] grid = new ItemStack[9];
+            Arrays.fill(grid, ItemStack.EMPTY);
+            grid[0] = new ItemStack(Items.OAK_LOG);
+            ItemStack encoded = PatternDetailsHelper.encodeCraftingPattern(
+                    recipe, grid, new ItemStack(Items.DIAMOND), true, false);
+            IPatternDetails pattern = Objects.requireNonNull(PatternDetailsHelper.decodePattern(encoded, level));
+            IPatternDetails.IInput input = pattern.getInputs()[0];
+            helper.assertTrue(Arrays.stream(input.getPossibleInputs()).anyMatch(Objects::isNull),
+                    "the AE2 pattern has no null candidate, so this test proves nothing");
+            ListCraftingInventory inventory = new ListCraftingInventory(changed -> { });
+            inventory.insert(AEItemKey.of(Items.OAK_LOG), 1, Actionable.MODULATE);
+
+            List<AEKey> templates = new ArrayList<>();
+            CraftingCpuHelper.getValidItemTemplates(inventory, input, level)
+                    .forEach(template -> templates.add(template.key()));
+            // AE2 lists the encoded item and again the matching one.
+            assertValueEqual(helper, Set.copyOf(templates), Set.of(AEItemKey.of(Items.OAK_LOG)), "wrong templates");
+            helper.assertTrue(CraftingCpuHelper.extractPatternInputs(
+                    pattern, inventory, level, new KeyCounter(), new KeyCounter()) != null,
+                    "the CPU could not take the ingredient");
+        });
+        helper.succeed();
+    }
+
+    /** AE2's own updatePatterns loops over the candidates of the first child of an aggregate. */
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void patternProviderAcceptsARecipeWithAnEmptyCandidate(GameTestHelper helper) {
+        BlockPos providerPos = new BlockPos(1, 1, 1);
+        placePendingProvider(helper, providerPos);
+        helper.runAfterDelay(10, () -> {
+            PatternProviderBlockEntity provider = Objects.requireNonNull(blockEntity(helper, providerPos));
+            withRecipe(helper.getLevel().getServer(), emptyCandidateRecipe(), () -> {
+                ItemStack aggregate = emptyCandidateAggregate(helper, "empty_candidate_provider");
+                provider.getLogic().getPatternInv().setItemDirect(0, aggregate);
+                provider.getLogic().updatePatterns();
+                assertValueEqual(helper, provider.getLogic().getAvailablePatterns().stream()
+                                .map(pattern -> pattern.getOutputs()[0].what()).toList(),
+                        List.of(AEItemKey.of(Items.DIAMOND), AEItemKey.of(Items.OAK_PLANKS)),
+                        "not every recipe was published");
+            });
+            provider.getLogic().getPatternInv().setItemDirect(0, ItemStack.EMPTY);
+            provider.getLogic().updatePatterns();
+            helper.succeed();
+        });
     }
 
     private static ItemStack rulesMenuAggregate(GameTestHelper helper, String machine, AggregateRecipe... recipes) {

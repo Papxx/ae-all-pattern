@@ -34,6 +34,7 @@ import io.github.langqi99.aeallpattern.internal.routing.core.planner.ReusableSto
 import io.github.langqi99.aeallpattern.internal.routing.core.planner.OrdinaryStockAlias;
 import io.github.langqi99.aeallpattern.internal.routing.core.planner.DurabilityChain;
 import io.github.langqi99.aeallpattern.internal.routing.core.planner.Sat;
+import io.github.langqi99.aeallpattern.util.PossibleInputs;
 
 /**
  * Bridges one of AE2's per-amount crafting attempts ({@code CraftingCalculation#runCraftAttempt})
@@ -279,16 +280,6 @@ public final class FastCraftingPlanner {
         return true;
     }
 
-    /** Possible inputs without {@code null} entries; the same array when none is null. */
-    private static GenericStack[] nonNullPossible(GenericStack[] possible) {
-        for (GenericStack stack : possible) {
-            if (stack == null) {
-                return Arrays.stream(possible).filter(Objects::nonNull).toArray(GenericStack[]::new);
-            }
-        }
-        return possible;
-    }
-
     private static boolean sameItem(AEKey a, AEKey b) {
         return a instanceof AEItemKey ai && b instanceof AEItemKey bi && ai.getItem() == bi.getItem();
     }
@@ -438,7 +429,7 @@ public final class FastCraftingPlanner {
                         // already encodes this slot's per-craft durability cost (the chain was built
                         // from this slot's own getRemainingKey), so a 2-durability-per-craft recipe
                         // simply produces a chain whose length is the firings a full tool survives.
-                        GenericStack[] usablePossible = nonNullPossible(in.getPossibleInputs());
+                        GenericStack[] usablePossible = PossibleInputs.nonNull(in.getPossibleInputs());
                         long usesPerFiring = Sat.mul(
                                 Math.max(1, usablePossible.length == 0 ? 1 : usablePossible[0].amount()),
                                 Math.max(1, in.getMultiplier()));
@@ -577,7 +568,7 @@ public final class FastCraftingPlanner {
                                                       ChildCraftingSimulationState snapshot,
                                                       ICraftingService craftingService,
                                                       Map<AEKey, List<AEKey>> craftableVariantCache) {
-        GenericStack[] possible = nonNullPossible(in.getPossibleInputs());
+        GenericStack[] possible = PossibleInputs.nonNull(in.getPossibleInputs());
         if (!idOnly) {
             return Arrays.asList(possible);
         }
@@ -718,7 +709,7 @@ public final class FastCraftingPlanner {
                                                Set<AEKey> itemUnitKeys,
                                                Set<Item> conservativeDurabilityItems,
                                                @Nullable ReservedStockCraftingRequester reservedStock) {
-        GenericStack[] possible = nonNullPossible(in.getPossibleInputs());
+        GenericStack[] possible = PossibleInputs.nonNull(in.getPossibleInputs());
         if (possible.length == 0 || !(possible[0].what() instanceof AEItemKey template)) {
             return ChainLookup.NONE;
         }
@@ -1188,7 +1179,7 @@ public final class FastCraftingPlanner {
         for (var sourceEntry : sourceFirings.entrySet()) {
             long times = sourceEntry.getValue();
             for (IPatternDetails.IInput slot : sourceEntry.getKey().getInputs()) {
-                GenericStack[] possible = nonNullPossible(slot.getPossibleInputs());
+                GenericStack[] possible = PossibleInputs.nonNull(slot.getPossibleInputs());
                 if (possible.length <= 1) continue;
                 long remainingUnits = Sat.mul(times, Math.max(1, slot.getMultiplier()));
                 for (GenericStack option : possible) {
