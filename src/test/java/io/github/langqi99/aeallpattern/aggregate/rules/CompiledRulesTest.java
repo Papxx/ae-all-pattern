@@ -9,6 +9,9 @@ import appeng.api.stacks.AEItemKey;
 import io.github.langqi99.aeallpattern.TestMinecraftBootstrap;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
 import io.github.langqi99.aeallpattern.aggregate.AggregateSearchMode;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.world.item.Items;
@@ -34,7 +37,32 @@ class CompiledRulesTest {
     /** The hash ends up in virtual pattern ids; it must never change between releases. */
     @Test
     void stableHashIsPinned() {
-        assertEquals(391499064, CompiledRules.of(fixedRules()).stableHash());
+        assertEquals(2100886495, CompiledRules.of(fixedRules()).stableHash());
+    }
+
+    /** Option settings with up to three options set must not share a hash, or an edit has no effect. */
+    @Test
+    void stableHashSeparatesOptionSettings() {
+        List<OptionOverrides> settings = new ArrayList<>();
+        addSettings(settings, OptionOverrides.NONE, 0, 3);
+        Set<Integer> ofRules = new HashSet<>();
+        Set<Integer> ofRecipes = new HashSet<>();
+        for (OptionOverrides overrides : settings) {
+            ofRules.add(CompiledRules.of(AggregatePatternRules.EMPTY.withRuleAdded(new RecipeRule(
+                    "a", AggregateSearchMode.OUTPUTS, RuleAction.SET_OPTIONS, overrides))).stableHash());
+            ofRecipes.add(CompiledRules.of(AggregatePatternRules.EMPTY.withRecipeOptions("a", overrides))
+                    .stableHash());
+        }
+        assertEquals(settings.size(), ofRules.size());
+        assertEquals(settings.size(), ofRecipes.size());
+    }
+
+    private static void addSettings(List<OptionOverrides> settings, OptionOverrides base, int from, int more) {
+        settings.add(base);
+        for (int option = from; more > 0 && option < Integer.bitCount(OptionOverrides.OVERRIDABLE_MASK); option++) {
+            addSettings(settings, base.with(option, true), option + 1, more - 1);
+            addSettings(settings, base.with(option, false), option + 1, more - 1);
+        }
     }
 
     /** A choice must not rename the recipes it leaves alone. */

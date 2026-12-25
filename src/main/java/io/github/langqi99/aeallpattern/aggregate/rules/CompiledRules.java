@@ -145,7 +145,8 @@ public final class CompiledRules {
         return value ^ value >>> 16;
     }
 
+    /** Both masks have 14 bits, so they do not overlap, and {@link #mix} is bijective. */
     private static int overridesHash(OptionOverrides overrides) {
-        return 31 * overrides.setMask() + overrides.valueMask();
+        return mix(overrides.setMask() << 14 | overrides.valueMask());
     }
 }
