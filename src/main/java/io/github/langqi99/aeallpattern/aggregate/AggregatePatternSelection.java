@@ -4,8 +4,10 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import net.minecraft.network.FriendlyByteBuf;
 import io.github.langqi99.aeallpattern.network.FriendlyStreamCodec;
 
@@ -113,10 +115,12 @@ public record AggregatePatternSelection(boolean inverted, List<String> ids) {
             return inverted ? NONE_ENABLED : ALL_ENABLED;
         }
 
+        // Not isEnabled: a list lookup per recipe is slow with thousands of ids.
+        Set<String> listed = new HashSet<>(ids);
         List<String> enabled = new ArrayList<>();
         List<String> disabled = new ArrayList<>();
         for (String patternId : current) {
-            (isEnabled(patternId) ? enabled : disabled).add(patternId);
+            (inverted == listed.contains(patternId) ? enabled : disabled).add(patternId);
         }
         if (enabled.size() < disabled.size()) {
             return new AggregatePatternSelection(true, enabled);

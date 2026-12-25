@@ -367,4 +367,15 @@ class AggregatePatternRulesTest {
         assertSame(rules, rules.reconciled(List.of()));
     }
 
+    /** The tooltip counts with this; a pin beats the migration baseline. */
+    @Test
+    void switchedOffCountSubtractsPinsThatTurnABaselinedRecipeOn() {
+        var off = AggregatePatternRules.migrate(
+                new AggregatePatternSelection(true, List.of("a")), List.of("a", "b", "c", "d"));
+        assertEquals(3, off.switchedOffCount());
+        var pinned = new AggregatePatternRules(List.of(), Map.of("b", true, "e", false),
+                Map.of(), off.baselineOff());
+        assertEquals(3, pinned.switchedOffCount());
+        assertEquals(0, AggregatePatternRules.EMPTY.withManual("a", ManualState.FORCED_ON).switchedOffCount());
+    }
 }

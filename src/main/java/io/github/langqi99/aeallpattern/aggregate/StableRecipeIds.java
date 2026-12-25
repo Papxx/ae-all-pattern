@@ -18,7 +18,8 @@ import java.util.function.Function;
  * id from data that also changes while the recipe stays the same: KubeJS numbers recipes of one
  * product anew on every load, JEI identifies nameless recipes by position, items carry NBT on the
  * client only at times or with random values, and tags gain members when a mod is added. Every
- * scanned recipe therefore takes over the id of the stored recipe it stands for.
+ * scanned recipe therefore takes over the id of the stored recipe it stands for. A new recipe that
+ * differs from a removed one only in NBT thus inherits its id, and with it the player's settings.
  */
 final class StableRecipeIds {
     /** What makes two recipes the same, strictest first: later ones only see the leftovers. */

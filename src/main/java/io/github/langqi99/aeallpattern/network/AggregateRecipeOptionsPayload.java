@@ -7,7 +7,7 @@ import net.minecraft.network.FriendlyByteBuf;
 
 /** Client request to set the own crafting options of one recipe; empty overrides clear them. */
 public record AggregateRecipeOptionsPayload(String patternId, OptionOverrides overrides) {
-    /** Decodes to null for malformed input, which the network layer then drops. */
+    /** Malformed values decode to null and are dropped; an over-long string throws and disconnects the client. */
     public static final FriendlyStreamCodec<AggregateRecipeOptionsPayload> STREAM_CODEC =
             FriendlyStreamCodec.of(AggregateRecipeOptionsPayload::encode, AggregateRecipeOptionsPayload::decode);
 

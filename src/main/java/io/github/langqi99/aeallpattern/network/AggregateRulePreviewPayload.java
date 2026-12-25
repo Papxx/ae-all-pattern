@@ -11,7 +11,7 @@ import net.minecraft.network.FriendlyByteBuf;
  * validated here: the server answers an invalid query with -1.
  */
 public record AggregateRulePreviewPayload(UUID requestId, String query, AggregateSearchMode scope) {
-    /** Decodes to null for malformed input, which the network layer then drops. */
+    /** Malformed values decode to null and are dropped; an over-long string throws and disconnects the client. */
     public static final FriendlyStreamCodec<AggregateRulePreviewPayload> STREAM_CODEC =
             FriendlyStreamCodec.of(AggregateRulePreviewPayload::encode, AggregateRulePreviewPayload::decode);
 

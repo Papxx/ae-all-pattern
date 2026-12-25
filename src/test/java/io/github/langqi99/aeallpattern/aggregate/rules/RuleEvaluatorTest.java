@@ -108,9 +108,9 @@ class RuleEvaluatorTest {
     @Test
     void wouldPublishByRulesIgnoresManual() {
         var rules = rulesWith(exclude("q")).withManual("a", ManualState.FORCED_ON);
-        assertFalse(RuleEvaluator.wouldPublishByRules("a", rules, i -> true));
-        assertTrue(RuleEvaluator.wouldPublishByRules("a", rules, i -> false));
-        assertTrue(RuleEvaluator.wouldPublishByRules("a", AggregatePatternRules.EMPTY, i -> true));
+        assertFalse(RuleEvaluator.wouldPublishByRules(rules, i -> true));
+        assertTrue(RuleEvaluator.wouldPublishByRules(rules, i -> false));
+        assertTrue(RuleEvaluator.wouldPublishByRules(AggregatePatternRules.EMPTY, i -> true));
     }
 
     @Test

@@ -67,7 +67,7 @@ public final class RuleEvaluator {
     }
 
     /** Whether the rules alone publish the recipe, ignoring its manual state. */
-    public static boolean wouldPublishByRules(String patternId, AggregatePatternRules rules, IntPredicate ruleMatches) {
+    public static boolean wouldPublishByRules(AggregatePatternRules rules, IntPredicate ruleMatches) {
         return excludingRule(rules, ruleMatches) < 0;
     }
 

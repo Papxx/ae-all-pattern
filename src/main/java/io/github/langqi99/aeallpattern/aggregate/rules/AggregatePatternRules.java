@@ -187,6 +187,20 @@ public record AggregatePatternRules(
         return id != null && baselineOff.contains(id.hashCode()) ? ManualState.FORCED_OFF : ManualState.FOLLOW;
     }
 
+    /** How many recipes the manual states and the baseline switch off, without rules and options. */
+    public int switchedOffCount() {
+        int off = baselineOff.size();
+        for (Map.Entry<String, Boolean> pin : manual.entrySet()) {
+            boolean baselined = baselineOff.contains(pin.getKey().hashCode());
+            if (pin.getValue() && baselined) {
+                off--;
+            } else if (!pin.getValue() && !baselined) {
+                off++;
+            }
+        }
+        return off;
+    }
+
     /** Sets the effective manual state; FOLLOW for a baselined id drops its baseline hash. */
     public AggregatePatternRules withManual(String id, ManualState state) {
         requireValidId(id);

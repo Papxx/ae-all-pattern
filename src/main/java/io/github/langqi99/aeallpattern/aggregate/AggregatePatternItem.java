@@ -138,25 +138,13 @@ public final class AggregatePatternItem extends Item {
                         .withStyle(ChatFormatting.LIGHT_PURPLE));
             }
         } else {
-            enabled = enabledCount(rules, total);
+            enabled = Math.max(0, total - rules.switchedOffCount());
         }
         if (enabled >= 0) {
             tooltip.add(Component.translatable(
                     "tooltip.aeallpattern.aggregate_pattern.selected_count", enabled, total)
                     .withStyle(ChatFormatting.LIGHT_PURPLE));
         }
-    }
-
-    /** Manual-only rules: the enabled count is derivable only when nothing is forced on. */
-    private static int enabledCount(AggregatePatternRules rules, int total) {
-        int forcedOff = rules.baselineOff().size();
-        for (boolean on : rules.manual().values()) {
-            if (on) {
-                return -1;
-            }
-            forcedOff++;
-        }
-        return Math.max(0, total - forcedOff);
     }
 
     /** Returns the enabled pattern count, or -1 when it cannot be derived from the item alone. */

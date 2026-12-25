@@ -14,7 +14,7 @@ public record AggregateRuleEditPayload(Op op, int index, @Nullable RecipeRule ru
         MOVE_DOWN
     }
 
-    /** Decodes to null for malformed input, which the network layer then drops. */
+    /** Malformed values decode to null and are dropped; an over-long string throws and disconnects the client. */
     public static final FriendlyStreamCodec<AggregateRuleEditPayload> STREAM_CODEC =
             FriendlyStreamCodec.of(AggregateRuleEditPayload::encode, AggregateRuleEditPayload::decode);
 

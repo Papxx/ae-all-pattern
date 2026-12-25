@@ -74,11 +74,6 @@ public final class ModDataComponents {
         return read(stack, AGGREGATE_PATTERN_SELECTION, AggregatePatternSelection.CODEC);
     }
 
-    public static AggregatePatternSelection getAggregatePatternSelectionOrDefault(ItemStack stack) {
-        AggregatePatternSelection value = getAggregatePatternSelection(stack);
-        return value == null ? AggregatePatternSelection.ALL_ENABLED : value;
-    }
-
     public static void setAggregatePatternSelection(ItemStack stack, AggregatePatternSelection value) {
         write(stack, AGGREGATE_PATTERN_SELECTION, AggregatePatternSelection.CODEC, value);
     }

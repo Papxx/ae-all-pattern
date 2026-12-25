@@ -570,10 +570,6 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         return index >= 0 && index < tileStates.size() ? tileStates.get(index) : null;
     }
 
-    public boolean isAllSelected() {
-        return selectedEntryCount == totalEntryCount;
-    }
-
     public long selectedCount() {
         return selectedEntryCount;
     }
@@ -628,7 +624,7 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
         AggregateRecipe recipe = catalogById().get(patternId);
         CompiledRules compiled = CompiledRules.of(rules);
         boolean byRules = recipe == null || RuleEvaluator.wouldPublishByRules(
-                patternId, rules, index -> compiled.matches(index, recipe));
+                rules, index -> compiled.matches(index, recipe));
         if (current == ManualState.FOLLOW) {
             return rules.withManual(patternId, byRules ? ManualState.FORCED_OFF : ManualState.FORCED_ON);
         }
