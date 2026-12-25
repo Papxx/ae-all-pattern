@@ -13,7 +13,7 @@ comparable mods. Every "missing" statement below was checked against the code of
 | Milestone | Content | State |
 | --- | --- | --- |
 | M0 | Land what already exists: rules tab, NPE fix, CI fix, Smart Doubling, Material Groups | Code exists on branches |
-| M1 | Preferred ingredients | [Design](../superpowers/specs/2026-12-24-preferred-ingredients-design.md) and [plan](../superpowers/plans/2026-12-24-preferred-ingredients.md) implemented for 0.2.11-beta.1, not released |
+| M1 | Preferred ingredients and the ingredient menu | Designs for the [list](../superpowers/specs/2026-12-24-preferred-ingredients-design.md) and the [menu](../superpowers/specs/2026-12-24-ingredient-menu-design.md), implemented for 0.2.11-beta.2, not released |
 | M2 | Selection screen: find, understand and clean up recipes faster | Idea |
 | M3 | Router: use existing stock first, and explain the choice | Idea |
 | M4 | Share rules and settings between patterns and players | Idea |
@@ -52,14 +52,15 @@ Two points need care:
 pattern only accepted that item. With it on, AE2 could use any glass.
 
 **Idea.** An ordered list of mods and items decides which candidate leads. The default prefers vanilla
-items. An empty list restores the old choice.
+items. With an empty list nearly every recipe keeps its old ingredient.
 
 **Evidence.** Issue 53. Demand exists in AE2 too: priorities and block lists for substitutes
 ([AE2 7495](https://github.com/AppliedEnergistics/Applied-Energistics-2/issues/7495)), and a separate
 add-on, [AE2 Tag Preferences](https://www.curseforge.com/minecraft/mc-mods/ae2-tag-preferences).
 
-**Later step.** A preferred ingredient per rule or per recipe, as an extra field of the "Set options"
-action. It needs a new network message and an item picker, so it is a separate design.
+**Second step.** A player asked for a menu instead of a config file. Right-clicking a recipe now shows its
+ingredients, and a picker sets the item for that recipe or for the whole pattern. A choice per rule stays
+an open idea: the choice for the whole pattern covers most of it.
 
 ## M2: selection screen
 

@@ -115,7 +115,7 @@
   "gui.aeallpattern.aggregate_config.remove_processing_catalysts": "移除处理配方催化剂",
   "gui.aeallpattern.aggregate_config.remove_processing_catalysts.tooltip": "移除查看器明确标记或催化剂标签中的处理配方输入；机器需预放催化剂，合成样板不受影响",
   "gui.aeallpattern.aggregate_config.allow_item_substitutions": "允许物品替换",
-  "gui.aeallpattern.aggregate_config.allow_item_substitutions.tooltip": "使用 AE2 原生的合成、切石与锻造样板物品替换功能",
+  "gui.aeallpattern.aggregate_config.allow_item_substitutions.tooltip": "使用 AE2 原生的合成、切石与锻造样板物品替换功能。关闭后，机器配方也只接受你手动选择的原料",
   "gui.aeallpattern.aggregate_config.allow_fluid_substitutions": "允许流体替换",
   "gui.aeallpattern.aggregate_config.allow_fluid_substitutions.tooltip": "使用 AE2 原生的合成样板容器流体替换功能",
   "gui.aeallpattern.aggregate_config.remove_input_fluids": "删除输入流体",

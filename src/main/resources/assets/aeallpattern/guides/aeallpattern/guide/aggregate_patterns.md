@@ -25,9 +25,17 @@ Large catalogs are stored in the server library and transferred in bounded pages
 
 Disabling a recipe removes it from the published catalog. Encoding options such as removing fluids, chemicals or catalysts can make patterns unsuitable for the real machine: enable them only when your automation supplies those requirements separately.
 
+### Choosing an ingredient
+
+Some recipes accept several items, for example any planks. Right-click the recipe tile: the window shows the ingredients above the options, and an ingredient with a bright frame and an arrow allows several items. Click it, pick **This recipe** or **Whole pattern**, and click the item you want. **Save** stores the choice in the pattern item, so every pattern has its own.
+
+A choice for the recipe beats a choice for the whole pattern, and both beat the server list below. **Automatic** removes a choice. With item substitution on, AE takes the chosen item first and may still use the others. With it off, the recipe uses only the chosen item, also in machines. Let running jobs of a recipe finish before you change its ingredient.
+
 ### Preferred ingredients
 
-Some recipes accept several items, for example any glass. The pattern leads with one of them: with item substitution off it is the only item used, with substitution on AE takes it first and crafts it when nothing is in stock. The server config `aggregatePattern.ingredientPreference` decides which one. By default vanilla items lead, in the order of the recipe or tag, so any glass means plain glass. Add a mod ID such as `ae2` or an item ID such as `minecraft:birch_planks`; item IDs beat mod IDs, then the earlier entry wins. An empty list picks the first ID in alphabetical order. The management panel shows the item that is used.
+Without a choice, the server config `aggregatePattern.ingredientPreference` decides which item leads, for all patterns. By default vanilla items lead, in the order of the recipe or tag, so any glass means plain glass. Add a mod ID such as `ae2` or an item ID such as `minecraft:birch_planks`; item IDs beat mod IDs, then the earlier entry wins. Without a match, usually the first ID in alphabetical order leads. The management panel shows the item that is used.
+
+With item substitution on, AE takes the leading item first and crafts it when nothing is in stock. With it off, crafting, stonecutting and smithing recipes use only the leading item. Machine recipes accept every listed item until you choose one.
 
 Let running crafting jobs finish before you change the list. Patterns whose leading item changes are published anew, and a running job can lose its pattern.
 
@@ -49,13 +57,13 @@ The query syntax matches the search: `@mod` (mod), `$tag` (tag, partial word), `
 
 Each rule shows live how many recipes its query matches. Rules can be edited, deleted and reordered with arrows; at most 32 rules per pattern. The **Search → Rule** button on the recipes tab takes the current search as a new rule.
 
-Right-clicking a tile opens options for that recipe alone.
+Right-clicking a tile opens the ingredients and options of that recipe alone.
 
 Priority: manual pin > exclude rule > published. Per switch, the value used is: recipe option > the last matching set-options rule in the list > pattern setting.
 
 Rules run on every expansion, so they also cover recipes that appear after a reload or pack update. The recipe set rules (reversible/duplicates/hidden) run afterwards and stay the same for the whole pattern.
 
-Tile markings: red corner = excluded by a rule, dot at the top-left = manually pinned, dot at the bottom-left = own options; the tooltip names the deciding rule. Old patterns: the previous selection is carried over into pins on first load, and clicks on tiles toggle recipes as before. New recipes that appear later follow the rules; previously they stayed off in patterns where you had deselected everything and then enabled single recipes. **Reset manual** also removes the carried-over pins, so the rules take full effect.
+Tile markings: red corner = excluded by a rule, dot at the top-left = manually pinned, dot at the bottom-left = own options or an own ingredient; the tooltip names the deciding rule. Old patterns: the previous selection is carried over into pins on first load, and clicks on tiles toggle recipes as before. New recipes that appear later follow the rules; previously they stayed off in patterns where you had deselected everything and then enabled single recipes. **Reset manual** also removes the carried-over pins, so the rules take full effect.
 
 [Back to overview](index.md)
 

@@ -115,7 +115,7 @@
   "gui.aeallpattern.aggregate_config.remove_processing_catalysts": "Verarbeitungs-Katalysatoren entfernen",
   "gui.aeallpattern.aggregate_config.remove_processing_catalysts.tooltip": "Verarbeitungs-Eingaben entfernen, die explizit vom Rezept-Viewer oder Katalysator-Tags gekennzeichnet sind; Katalysatoren vorab in der Maschine installieren. Fertigungsschablonen bleiben unverändert",
   "gui.aeallpattern.aggregate_config.allow_item_substitutions": "Gegenstands-Ersetzung",
-  "gui.aeallpattern.aggregate_config.allow_item_substitutions.tooltip": "AE2s native Gegenstands-Ersetzung für Fertigungs-, Steinsäge- und Schmiedetischschablonen verwenden",
+  "gui.aeallpattern.aggregate_config.allow_item_substitutions.tooltip": "AE2s native Gegenstands-Ersetzung für Fertigungs-, Steinsäge- und Schmiedetischschablonen verwenden. Ist sie aus, nehmen auch Maschinen-Rezepte nur noch eine selbst gewählte Zutat an",
   "gui.aeallpattern.aggregate_config.allow_fluid_substitutions": "Flüssigkeits-Ersetzung",
   "gui.aeallpattern.aggregate_config.allow_fluid_substitutions.tooltip": "AE2s native Ersetzung enthaltener Flüssigkeiten für Fertigungsschablonen verwenden",
   "gui.aeallpattern.aggregate_config.remove_input_fluids": "Eingabe-Flüssigkeiten entfernen",

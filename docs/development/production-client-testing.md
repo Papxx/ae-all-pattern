@@ -50,6 +50,11 @@ render its routing popup, and checks mouse and Escape handling. It requires
 `PRODUCTION_SCREEN_SMOKE_TEST_PASSED` as well as the startup marker. The source
 save is never opened in place. This checks UI wiring, not a full crafting job.
 
+The ingredient menu check follows in the same run. It gives the player a pattern with two
+crafting recipes, opens the recipe window with a right-click, picks birch planks and saves.
+Then it checks the tile and, on the integrated server, the published pattern. It requires
+`INGREDIENT_MENU_CLIENT_TEST_PASSED` and leaves a picture of each window in `screenshots/`.
+
 For a negative control, run the published beta.1 JAR in a separate directory
 with JEI and MixinExtras 0.4.1 (as supplied by other mods in the reported pack);
 it must fail with `CraftConfirmScreenRoutingMixin` / `keyPressed`. Without those

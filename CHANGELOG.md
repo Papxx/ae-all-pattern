@@ -1,14 +1,17 @@
 # Changelog
 
-## 0.2.11-beta.1 - unreleased
+## 0.2.11-beta.2 - unreleased
 
-- Finish running crafting jobs before updating: patterns whose leading ingredient changes get a new definition, and a running job can lose its pattern. Set `aggregatePattern.ingredientPreference = []` to keep the old choice. Saved patterns, selections and catalogs stay valid.
-- Aggregate patterns lead with a sensible ingredient when a recipe accepts several. The new config list `aggregatePattern.ingredientPreference` (mod IDs or item IDs, default `["minecraft"]`) replaces the alphabetical choice, which picked Bifrost glass for any glass. The management screen, the search and the rules use the same ingredient, and a changed list takes effect without a restart (LangQi99/ae-all-pattern#53).
+- Finish running crafting jobs before updating: patterns whose leading ingredient changes get a new definition, and a running job can lose its pattern. With `aggregatePattern.ingredientPreference = []` nearly every recipe keeps its old ingredient. Saved patterns, selections and catalogs stay valid.
+- Aggregate patterns lead with a sensible ingredient when a recipe accepts several. The new config list `aggregatePattern.ingredientPreference` (mod IDs or item IDs, default `["minecraft"]`) replaces the alphabetical choice, which picked Bifrost glass for any glass. Recipes without a match usually keep the old choice. The management screen, the search and the rules show the ingredient the pattern uses, and a changed list takes effect without a restart (LangQi99/ae-all-pattern#53).
+- Choose an ingredient in the pattern itself: right-click a recipe in the management screen, click an ingredient that allows several items and pick one, for this recipe or for the whole pattern. The choice is saved in the pattern item and beats the config list. With item substitution on, AE takes the chosen item first; with it off, the recipe uses only that item, also in machines.
 - Aggregate patterns: new **Rules** tab. A rule matches recipes by search query and either excludes them or gives them their own encoding options; right-clicking a tile sets options for that recipe alone. Manual pins beat rules, rules also cover recipes added by a later reload or pack update, and each pattern holds up to 32 rules. The existing selection of saved patterns is carried over into pins.
+- Fix old recipes being published when a catalog was replaced while a pattern was still expanding in the background.
+- The leading ingredient of a tag stays the same after a restart on Forge 47.1.36 to 47.2.5, which load tags in a random order.
 - Aggregate search: `*` works as a wildcard in tags, for example `$*/copper`.
 - Fix a crash and missing recipes when a pattern reports an empty (`null`) input candidate. One such recipe stopped the provider from publishing every recipe after it (seen with AE2 and Advanced AE pattern providers, LangQi99/ae-all-pattern#52).
 - Fix recipes that were switched off being published again after a restart. KubeJS numbers recipes of the same product anew on every load, and some items carry changing NBT; the world-entry rescan then took such a recipe for a new one and dropped its manual state and options. A rescan now recognizes the recipes it already knows and keeps them.
-- Network protocol 5 carries the rules. Update clients and servers together.
+- Network protocol 6 carries the rules and the ingredient choices. Update clients and servers together.
 - Documentation: refresh the support matrix, limitations, troubleshooting and roadmap, list every page in the documentation index, and check links and version tables in CI.
 
 ## 0.2.10-beta.1 - 2026-12-11

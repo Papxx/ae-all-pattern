@@ -68,11 +68,13 @@ Your choices are stored on the physical item as recipe IDs. Clicking a tile pins
 **Rules tab.** A rule combines a search query, a scope (Outputs, Inputs or All) and an action. *Exclude* keeps matching recipes out of the pattern; *Set options* gives matching recipes their own values for the switches above. Each pattern holds up to 32 rules, and every rule shows how many recipes it matches.
 
 - Queries use the search syntax: `@mod`, `$tag` (with `*` as a wildcard, for example `$*/copper`), `=id`, `!` to negate. Several words must all match.
-- **Search → Rule** on the recipes tab turns the current search into a rule. Right-click a tile to set options for that recipe alone.
+- **Search → Rule** on the recipes tab turns the current search into a rule. Right-click a tile to choose ingredients and set options for that recipe alone.
 - A manual pin beats an exclude rule. For options, the recipe's own value beats the last matching rule, which beats the pattern setting.
 - **Reset manual** removes the pins, including those carried over from an older version.
 
-**Preferred ingredients.** When a recipe accepts several items, for example any glass, `aggregatePattern.ingredientPreference` in the server's common config decides which one leads. The default `["minecraft"]` prefers vanilla items, so any glass means plain glass. Entries are mod IDs or item IDs (`minecraft:birch_planks`); item IDs beat mod IDs, then the earlier entry wins. An empty list picks the first ID in alphabetical order, as versions before 0.2.11 did. Finish running crafting jobs before changing it.
+**Choose an ingredient.** When a recipe accepts several items, for example any planks, right-click its tile and click the ingredient. The picker lists the allowed items. Your choice applies to this recipe or to the whole pattern and is saved in the pattern item. With item substitution on, AE takes the chosen item first and may use the others; with it off, the recipe uses only the chosen item, also in machines. **Automatic** removes the choice. Finish running jobs of a recipe before you change its ingredient.
+
+**Preferred ingredients.** Without a choice, `aggregatePattern.ingredientPreference` in the server's common config decides which item leads, for all patterns. The default `["minecraft"]` prefers vanilla items, so any glass means plain glass. Entries are mod IDs or item IDs (`minecraft:birch_planks`); item IDs beat mod IDs, then the earlier entry wins. Without a match, or with an empty list, the pattern picks as before 0.2.11, usually the first ID in alphabetical order. Finish running crafting jobs before changing it.
 
 Recipe set rules (all off by default, per pattern, also on the selection screen's settings page):
 
@@ -105,7 +107,7 @@ The routing engine is bundled inside this mod. Thunderbolt and AE2 Lightning Tec
 
 | Component | Support |
 | --- | --- |
-| AE All Pattern | 0.2.11-beta.1 |
+| AE All Pattern | 0.2.11-beta.2 |
 | Minecraft | 1.20.1 |
 | Mod loader | Forge 47.1.25+ (build: 47.4.20) |
 | Java | 17 |
@@ -186,11 +188,13 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 **规则页。** 一条规则由搜索条件、范围（产物、原料或全部）和动作组成。“排除”使匹配的配方不进入样板；“设置选项”为匹配的配方单独设定上表中的开关。每张样板最多 32 条规则，每条规则都会显示命中的配方数量。
 
 - 条件使用搜索语法：`@模组`、`$标签`（可用 `*` 通配，例如 `$*/copper`）、`=ID`、`!` 取反；多个词必须同时匹配。
-- 配方页的**搜索 → 规则**按钮把当前搜索变成规则。右击卡片可单独设置该配方的选项。
+- 配方页的**搜索 → 规则**按钮把当前搜索变成规则。右击卡片可单独选择该配方的原料并设置选项。
 - 手动固定优先于排除规则。选项的优先级为：配方自身的值 > 最后一条匹配的规则 > 样板设置。
 - **重置手动**会清除所有固定状态，包括从旧版本转换来的固定。
 
-**优先原料。** 当配方的一个输入接受多种物品（例如任意玻璃）时，由服务端通用配置中的 `aggregatePattern.ingredientPreference` 决定首选物品。默认值 `["minecraft"]` 优先原版物品，因此“任意玻璃”会使用普通玻璃。条目可以是模组 ID 或物品 ID（`minecraft:birch_planks`）；物品 ID 优先于模组 ID，其次靠前的条目优先。留空则使用按字母顺序最靠前的 ID，与 0.2.11 之前的版本相同。修改前请先让正在进行的合成任务完成。
+**选择原料。** 当配方的一个输入接受多种物品（例如任意木板）时，右击卡片并点击该原料，即可从允许的物品中选择。选择可用于此配方或整张样板，并保存在样板物品中。开启物品替换时，AE 先使用所选物品，也可使用其他候选；关闭时，该配方只使用所选物品，机器配方也是如此。**自动**会清除选择。更改原料前，请先让该配方正在进行的任务完成。
+
+**优先原料。** 没有手动选择时，由服务端通用配置中的 `aggregatePattern.ingredientPreference` 为所有样板决定首选物品。默认值 `["minecraft"]` 优先原版物品，因此“任意玻璃”会使用普通玻璃。条目可以是模组 ID 或物品 ID（`minecraft:birch_planks`）；物品 ID 优先于模组 ID，其次靠前的条目优先。没有条目匹配或列表留空时，沿用 0.2.11 之前的选择，通常是按字母顺序最靠前的 ID。修改前请先让正在进行的合成任务完成。
 
 配方集规则（默认全部关闭，按样板设置，选择界面的设置页同样可用）：
 
@@ -223,7 +227,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 
 | 组件 | 支持情况 |
 | --- | --- |
-| AE 全样板 | 0.2.11-beta.1 |
+| AE 全样板 | 0.2.11-beta.2 |
 | Minecraft | 1.20.1 |
 | 模组加载器 | Forge 47.1.25+（编译：47.4.20） |
 | Java | 17 |
