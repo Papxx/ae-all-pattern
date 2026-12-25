@@ -11,6 +11,7 @@ import io.github.langqi99.aeallpattern.network.AggregateRecipeOptionsPayload;
 import io.github.langqi99.aeallpattern.network.AggregateRuleEditPayload;
 import io.github.langqi99.aeallpattern.network.AggregateRulePreviewPayload;
 import io.github.langqi99.aeallpattern.network.BindingNetwork;
+import io.github.langqi99.aeallpattern.util.CompatMath;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -19,6 +20,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.NotNull;
@@ -47,7 +49,9 @@ public final class RuleEditorScreen extends Screen {
             "ignore_input_nbt"
     };
     private static final long PREVIEW_DEBOUNCE_MS = 300;
-    private static final int PANEL_WIDTH = 320;
+    /** The narrowest window the game allows; wider ones give the option labels more room. */
+    private static final int MIN_PANEL_WIDTH = 320;
+    private static final int MAX_PANEL_WIDTH = 420;
     /** Three option columns at an 18 px pitch keep both modes within 240 GUI px (auto scale, 1080p). */
     private static final int OPTION_COLUMNS = 3;
     private static final int ROW = 18;
@@ -79,10 +83,12 @@ public final class RuleEditorScreen extends Screen {
     /** The ingredients as edited in this window. */
     private final List<IngredientRow> rows = new ArrayList<>();
 
+    private final Tooltip noOptionsTooltip = Tooltip.create(Component.translatable(KEY + "no_options"));
     private EditBox queryBox;
     private Button saveButton;
     private int left;
     private int top;
+    private int panelWidth;
     private int panelHeight;
     private int countY;
 
@@ -134,7 +140,8 @@ public final class RuleEditorScreen extends Screen {
 
     @Override
     protected void init() {
-        left = (width - PANEL_WIDTH) / 2;
+        panelWidth = CompatMath.clamp(width - 8, MIN_PANEL_WIDTH, MAX_PANEL_WIDTH);
+        left = (width - panelWidth) / 2;
         int queryY = 24;
         int scopeY = queryY + 24;
         int actionY = scopeY + 24;
@@ -148,7 +155,7 @@ public final class RuleEditorScreen extends Screen {
         top = Math.max(4, (height - panelHeight) / 2);
         if (!recipeMode) {
             queryBox = addRenderableWidget(new EditBox(
-                    font, left + 10, top + queryY, PANEL_WIDTH - 20, 18, Component.translatable(KEY + "query_hint")));
+                    font, left + 10, top + queryY, panelWidth - 20, 18, Component.translatable(KEY + "query_hint")));
             queryBox.setMaxLength(RecipeRule.MAX_QUERY_LENGTH);
             queryBox.setHint(Component.translatable(KEY + "query_hint"));
             queryBox.setValue(query);
@@ -156,7 +163,7 @@ public final class RuleEditorScreen extends Screen {
                 query = text;
                 markPreviewDirty();
             });
-            int scopeWidth = (PANEL_WIDTH - 20 - 4) / 3;
+            int scopeWidth = (panelWidth - 20 - 4) / 3;
             addScopeButton(AggregateSearchMode.OUTPUTS, 0, top + scopeY, scopeWidth, "output");
             addScopeButton(AggregateSearchMode.INPUTS, 1, top + scopeY, scopeWidth, "input");
             addScopeButton(AggregateSearchMode.ALL, 2, top + scopeY, scopeWidth, "all");
@@ -164,13 +171,13 @@ public final class RuleEditorScreen extends Screen {
                         action = action == RuleAction.EXCLUDE ? RuleAction.SET_OPTIONS : RuleAction.EXCLUDE;
                         rebuildWidgets();
                     })
-                    .bounds(left + 10, top + actionY, PANEL_WIDTH - 20, 18).build());
+                    .bounds(left + 10, top + actionY, panelWidth - 20, 18).build());
         }
         addIngredientSlots();
         if (showOptions()) {
             addOptionButtons(top + optionsY);
         }
-        int buttonWidth = recipeMode ? (PANEL_WIDTH - 20 - 8) / 3 : (PANEL_WIDTH - 20 - 4) / 2;
+        int buttonWidth = recipeMode ? (panelWidth - 20 - 8) / 3 : (panelWidth - 20 - 4) / 2;
         int bx = left + 10;
         if (recipeMode) {
             Button reset = addRenderableWidget(Button.builder(
@@ -238,7 +245,7 @@ public final class RuleEditorScreen extends Screen {
     }
 
     private void addOptionButtons(int startY) {
-        int columnWidth = (PANEL_WIDTH - 20 - 2 * (OPTION_COLUMNS - 1)) / OPTION_COLUMNS;
+        int columnWidth = (panelWidth - 20 - 2 * (OPTION_COLUMNS - 1)) / OPTION_COLUMNS;
         for (int bit = 0; bit < OPTION_KEYS.length; bit++) {
             int bitIndex = bit;
             String base = "gui.aeallpattern.aggregate_config." + OPTION_KEYS[bit];
@@ -294,8 +301,11 @@ public final class RuleEditorScreen extends Screen {
             saveButton.active = true;
             return;
         }
+        // Such a rule would be saved and do nothing.
+        boolean noOptions = action == RuleAction.SET_OPTIONS && overrides.isEmpty();
+        saveButton.setTooltip(noOptions ? noOptionsTooltip : null);
         Integer count = previewCount();
-        saveButton.active = !query.isBlank() && !previewDirty && count != null && count >= 0;
+        saveButton.active = !query.isBlank() && !previewDirty && count != null && count >= 0 && !noOptions;
     }
 
     private void save() {
@@ -342,10 +352,10 @@ public final class RuleEditorScreen extends Screen {
     @Override
     public void render(@NotNull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics);
-        graphics.fill(left, top, left + PANEL_WIDTH, top + panelHeight, PANEL_FILL);
-        graphics.renderOutline(left, top, PANEL_WIDTH, panelHeight, PANEL_OUTLINE);
+        graphics.fill(left, top, left + panelWidth, top + panelHeight, PANEL_FILL);
+        graphics.renderOutline(left, top, panelWidth, panelHeight, PANEL_OUTLINE);
         // A recipe title ends in an item name, which can be longer than the window.
-        int titleWidth = PANEL_WIDTH - 20;
+        int titleWidth = panelWidth - 20;
         boolean cut = font.width(title) > titleWidth;
         String visibleTitle = cut
                 ? font.plainSubstrByWidth(title.getString(), titleWidth - font.width("…")) + "…"

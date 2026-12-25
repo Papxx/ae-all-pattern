@@ -23,7 +23,11 @@ import net.minecraft.sounds.SoundEvents;
  */
 final class RulesTabPanel {
     private static final String KEY = "gui.aeallpattern.aggregate_rules.";
-    private static final int ROW_HEIGHT = 18;
+    /** Two text lines: beside scope, action and match count nothing is left for the query in a small window. */
+    private static final int ROW_HEIGHT = 27;
+    private static final int ROW_BUTTON_Y = 2;
+    private static final int QUERY_Y = 4;
+    private static final int DETAILS_Y = 16;
     private static final int ROW_BUTTON_SIZE = 12;
     private static final int ROW_BUTTON_GAP = 2;
     private static final String[] ROW_BUTTON_GLYPHS = {"▲", "▼", "✎", "✕"};
@@ -125,29 +129,21 @@ final class RulesTabPanel {
             GuiGraphics graphics, int index, RecipeRule rule, int rowY, boolean hovered, int mouseX, int mouseY) {
         int fill = hovered ? ROW_FILL_HOVER : index % 2 == 0 ? ROW_FILL : ROW_FILL_ALT;
         graphics.fill(x, rowY, rowRight(), rowY + ROW_HEIGHT - 1, fill);
-        int textY = rowY + (ROW_HEIGHT - 1 - 8) / 2 + 1;
 
         int textX = x + 3;
-        String number = "#" + (index + 1);
-        graphics.drawString(font, number, textX, textY, TEXT_DIM, false);
-        textX += font.width("#" + menu.rules().size()) + TEXT_GAP;
+        graphics.drawString(font, "#" + (index + 1), textX, rowY + QUERY_Y, TEXT_DIM, false);
+        int queryX = textX + font.width("#" + menu.rules().size()) + TEXT_GAP;
+        graphics.drawString(font, truncate(rule.query(), buttonX(0) - TEXT_GAP - queryX),
+                queryX, rowY + QUERY_Y, TEXT, false);
+
         Component scope = scopeLabel(rule.scope());
-        graphics.drawString(font, scope, textX, textY, TEXT_DIM, false);
-        int queryX = textX + font.width(scope) + TEXT_GAP;
-
-        int countRight = buttonX(0) - TEXT_GAP;
-        Component count = Component.translatable(KEY + "matches", countText(index));
-        int countX = countRight - font.width(count);
-        graphics.drawString(font, count, countX, textY, TEXT_DIM, false);
-
-        Component action = actionLabel(rule);
-        int actionX = countX - TEXT_GAP - font.width(action);
-        graphics.drawString(font, action, actionX, textY,
+        graphics.drawString(font, scope, textX, rowY + DETAILS_Y, TEXT_DIM, false);
+        graphics.drawString(font, actionLabel(rule), textX + font.width(scope) + TEXT_GAP, rowY + DETAILS_Y,
                 rule.action() == RuleAction.EXCLUDE ? TEXT_EXCLUDE : TEXT_OPTIONS, false);
+        Component count = Component.translatable(KEY + "matches", countText(index));
+        graphics.drawString(font, count, rowRight() - 3 - font.width(count), rowY + DETAILS_Y, TEXT_DIM, false);
 
-        graphics.drawString(font, truncate(rule.query(), actionX - TEXT_GAP - queryX), queryX, textY, TEXT, false);
-
-        int buttonY = rowY + (ROW_HEIGHT - 1 - ROW_BUTTON_SIZE) / 2;
+        int buttonY = rowY + ROW_BUTTON_Y;
         for (int button = 0; button < ROW_BUTTON_GLYPHS.length; button++) {
             int bx = buttonX(button);
             boolean active = buttonActive(index, button);
@@ -216,8 +212,7 @@ final class RulesTabPanel {
 
     /** Row button under the mouse for the given row, or -1. */
     private int buttonAt(int index, double mouseX, double mouseY) {
-        int rowY = y + (index - scrollRow) * ROW_HEIGHT;
-        int buttonY = rowY + (ROW_HEIGHT - 1 - ROW_BUTTON_SIZE) / 2;
+        int buttonY = y + (index - scrollRow) * ROW_HEIGHT + ROW_BUTTON_Y;
         if (mouseY < buttonY || mouseY >= buttonY + ROW_BUTTON_SIZE) {
             return -1;
         }

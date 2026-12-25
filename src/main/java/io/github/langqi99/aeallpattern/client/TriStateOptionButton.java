@@ -12,7 +12,11 @@ import org.jetbrains.annotations.NotNull;
 
 /** Option row that cycles Default (null), On, Off; used by the rule and per-recipe option editor. */
 public final class TriStateOptionButton extends AbstractButton {
+    /** Instead of the word, which would leave long labels no room in the narrow editor columns. */
+    private static final String DEFAULT_SIGN = "–";
+
     private final Component label;
+    private final Component details;
     private final Consumer<Boolean> onChange;
     @Nullable
     private Boolean value;
@@ -22,19 +26,25 @@ public final class TriStateOptionButton extends AbstractButton {
             @Nullable Boolean initial, Consumer<Boolean> onChange) {
         super(x, y, width, 17, label);
         this.label = label;
+        this.details = details;
         this.value = initial;
         this.onChange = onChange;
-        // The narrow editor columns truncate the label, so the tooltip repeats it in full.
-        setTooltip(Tooltip.create(label.copy().append("\n").append(details)));
+        refreshTooltip();
+    }
+
+    /** The button may cut the label and shows only a sign for the default, so the tooltip has both in full. */
+    private void refreshTooltip() {
+        setTooltip(Tooltip.create(label.copy().append(": ").append(stateName()).append("\n").append(details)));
+    }
+
+    private Component stateName() {
+        return Component.translatable("gui.aeallpattern.aggregate_rules.editor."
+                + (value == null ? "default" : value ? "on" : "off"));
     }
 
     @Nullable
     public Boolean value() {
         return value;
-    }
-
-    public void setValue(@Nullable Boolean value) {
-        this.value = value;
     }
 
     /** Default -> On -> Off -> Default. */
@@ -49,6 +59,7 @@ public final class TriStateOptionButton extends AbstractButton {
     @Override
     public void onPress() {
         value = next(value);
+        refreshTooltip();
         onChange.accept(value);
     }
 
@@ -60,10 +71,7 @@ public final class TriStateOptionButton extends AbstractButton {
         graphics.fill(getX(), getY(), getX() + width, getY() + height - 1, background);
         graphics.renderOutline(getX(), getY(), width, height - 1, outline);
         var font = Minecraft.getInstance().font;
-        Component state = Component.translatable(value == null
-                ? "gui.aeallpattern.aggregate_rules.editor.default"
-                : value ? "gui.aeallpattern.aggregate_rules.editor.on"
-                        : "gui.aeallpattern.aggregate_rules.editor.off");
+        Component state = value == null ? Component.literal(DEFAULT_SIGN) : stateName();
         int color = value == null ? 0xFF666674 : 0xFF303044;
         int labelWidth = Math.max(0, width - 12 - font.width(state));
         String full = label.getString();
