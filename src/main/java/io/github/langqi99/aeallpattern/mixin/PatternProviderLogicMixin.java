@@ -78,7 +78,7 @@ public abstract class PatternProviderLogicMixin {
                     OptionalInt selectionHash = ModDataComponents.getAggregatePatternSelectionHash(stack);
                     expanded = AggregatePatternExpander.expandScheduled(
                             stack, level, this::aeallpattern$rerunUpdatePatterns);
-                    // Expanding stored the selection for older versions; nothing else may save this chunk.
+                    // Expanding stored the selection for older versions, and an idle chunk is not saved by itself.
                     if (!selectionHash.equals(ModDataComponents.getAggregatePatternSelectionHash(stack))) {
                         host.saveChanges();
                     }
