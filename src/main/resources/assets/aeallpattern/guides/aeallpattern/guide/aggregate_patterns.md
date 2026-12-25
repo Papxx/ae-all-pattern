@@ -29,13 +29,13 @@ Disabling a recipe removes it from the published catalog. Encoding options such 
 
 Some recipes accept several items, for example any planks. Right-click the recipe tile: the window shows the ingredients above the options, and an ingredient with a bright frame and an arrow allows several items. Click it, pick **This recipe** or **Whole pattern**, and click the item you want. **Save** stores the choice in the pattern item, so every pattern has its own.
 
-A choice for the recipe beats a choice for the whole pattern, and both beat the server list below. **Automatic** removes a choice. With item substitution on, AE takes the chosen item first and may still use the others. With it off, the recipe uses only the chosen item, also in machines. Let running jobs of a recipe finish before you change its ingredient.
+A choice for the recipe beats a choice for the whole pattern, and both beat the server list below. **Automatic** removes a choice, and the next of these decides. With item substitution on, AE takes the chosen item first and may still use the others. With it off, the recipe uses only the chosen item, also in machines. Let running jobs of a recipe finish before you change its ingredient.
 
 ### Preferred ingredients
 
-Without a choice, the server config `aggregatePattern.ingredientPreference` decides which item leads, for all patterns. By default vanilla items lead, in the order of the recipe or tag, so any glass means plain glass. Add a mod ID such as `ae2` or an item ID such as `minecraft:birch_planks`; item IDs beat mod IDs, then the earlier entry wins. Without a match, usually the first ID in alphabetical order leads. The management panel shows the item that is used.
+Without a choice, the server config `aggregatePattern.ingredientPreference` decides which item leads, for all patterns. By default vanilla items lead, so any glass means plain glass. Among several matches, the order of the tag or of the scanned list decides. Add a mod ID such as `ae2` or an item ID such as `minecraft:birch_planks`; item IDs beat mod IDs, then the earlier entry wins. Without a match, usually the first ID in alphabetical order leads. The management panel shows the item that is used.
 
-With item substitution on, AE takes the leading item first and crafts it when nothing is in stock. With it off, crafting, stonecutting and smithing recipes use only the leading item. Machine recipes accept every listed item until you choose one.
+With item substitution on, AE takes the leading item first and crafts it when nothing is in stock. With it off, crafting, stonecutting and smithing recipes use only the leading item. Machine recipes still accept every listed item, unless you choose one.
 
 Let running crafting jobs finish before you change the list. Patterns whose leading item changes are published anew, and a running job can lose its pattern.
 

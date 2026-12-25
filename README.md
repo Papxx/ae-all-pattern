@@ -72,7 +72,7 @@ Your choices are stored on the physical item as recipe IDs. Clicking a tile pins
 - A manual pin beats an exclude rule. For options, the recipe's own value beats the last matching rule, which beats the pattern setting.
 - **Reset manual** removes the pins, including those carried over from an older version.
 
-**Choose an ingredient.** When a recipe accepts several items, for example any planks, right-click its tile and click the ingredient. The picker lists the allowed items. Your choice applies to this recipe or to the whole pattern and is saved in the pattern item. With item substitution on, AE takes the chosen item first and may use the others; with it off, the recipe uses only the chosen item, also in machines. **Automatic** removes the choice. Finish running jobs of a recipe before you change its ingredient.
+**Choose an ingredient.** When a recipe accepts several items, for example any planks, right-click its tile and click the ingredient. The picker lists the allowed items, for this recipe or for the whole pattern. **Save** stores your choice in the pattern item. With item substitution on, AE takes the chosen item first and may use the others; with it off, the recipe uses only the chosen item, also in machines. **Automatic** removes the choice; a choice for the whole pattern or the server list then decides. Finish running jobs of a recipe before you change its ingredient.
 
 **Preferred ingredients.** Without a choice, `aggregatePattern.ingredientPreference` in the server's common config decides which item leads, for all patterns. The default `["minecraft"]` prefers vanilla items, so any glass means plain glass. Entries are mod IDs or item IDs (`minecraft:birch_planks`); item IDs beat mod IDs, then the earlier entry wins. Without a match, or with an empty list, the pattern picks as before 0.2.11, usually the first ID in alphabetical order. Finish running crafting jobs before changing it.
 
@@ -192,7 +192,7 @@ AE 全样板用于减少 AE2 自动化中重复编码、整理和维护成百上
 - 手动固定优先于排除规则。选项的优先级为：配方自身的值 > 最后一条匹配的规则 > 样板设置。
 - **重置手动**会清除所有固定状态，包括从旧版本转换来的固定。
 
-**选择原料。** 当配方的一个输入接受多种物品（例如任意木板）时，右击卡片并点击该原料，即可从允许的物品中选择。选择可用于此配方或整张样板，并保存在样板物品中。开启物品替换时，AE 先使用所选物品，也可使用其他候选；关闭时，该配方只使用所选物品，机器配方也是如此。**自动**会清除选择。更改原料前，请先让该配方正在进行的任务完成。
+**选择原料。** 当配方的一个输入接受多种物品（例如任意木板）时，右击卡片并点击该原料，即可从允许的物品中为此配方或整张样板选择。点击**保存**后，选择会存入样板物品。开启物品替换时，AE 先使用所选物品，也可使用其他候选；关闭时，该配方只使用所选物品，机器配方也是如此。**自动**会清除选择，之后由整张样板的选择或服务端列表决定。更改原料前，请先让该配方正在进行的任务完成。
 
 **优先原料。** 没有手动选择时，由服务端通用配置中的 `aggregatePattern.ingredientPreference` 为所有样板决定首选物品。默认值 `["minecraft"]` 优先原版物品，因此“任意玻璃”会使用普通玻璃。条目可以是模组 ID 或物品 ID（`minecraft:birch_planks`）；物品 ID 优先于模组 ID，其次靠前的条目优先。没有条目匹配或列表留空时，沿用 0.2.11 之前的选择，通常是按字母顺序最靠前的 ID。修改前请先让正在进行的合成任务完成。
 

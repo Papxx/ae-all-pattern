@@ -29,13 +29,13 @@ Das Deaktivieren eines Rezepts entfernt es aus dem veröffentlichten Katalog. Ko
 
 Manche Rezepte nehmen mehrere Gegenstände an, zum Beispiel beliebige Bretter. Rechtsklicke die Rezept-Kachel: Das Fenster zeigt über den Optionen die Zutaten, und eine Zutat mit hellem Rahmen und Pfeil erlaubt mehrere Gegenstände. Klicke sie an, wähle **Dieses Rezept** oder **Ganzes Muster** und klicke auf den gewünschten Gegenstand. **Speichern** legt die Wahl im Muster-Gegenstand ab, jedes Muster hat also seine eigene.
 
-Die Wahl für das Rezept geht vor der Wahl für das ganze Muster, und beide gehen vor der Server-Liste unten. **Automatisch** entfernt eine Wahl. Mit Gegenstands-Ersetzung nimmt AE den gewählten Gegenstand zuerst und darf weiter die anderen verwenden. Ohne Ersetzung verwendet das Rezept nur den gewählten Gegenstand, auch in Maschinen. Lass laufende Aufträge eines Rezepts fertig werden, bevor du seine Zutat änderst.
+Die Wahl für das Rezept geht vor der Wahl für das ganze Muster, und beide gehen vor der Server-Liste unten. **Automatisch** entfernt eine Wahl, dann entscheidet die nächste Stufe. Mit Gegenstands-Ersetzung nimmt AE den gewählten Gegenstand zuerst und darf weiter die anderen verwenden. Ohne Ersetzung verwendet das Rezept nur den gewählten Gegenstand, auch in Maschinen. Lass laufende Aufträge eines Rezepts fertig werden, bevor du seine Zutat änderst.
 
 ### Bevorzugte Zutaten
 
-Ohne Wahl bestimmt die Server-Einstellung `aggregatePattern.ingredientPreference` für alle Muster, welcher Gegenstand vorne steht. Standardmäßig gehen Vanilla-Gegenstände vor, in der Reihenfolge des Rezepts oder Tags; aus beliebigem Glas wird also einfaches Glas. Ergänze eine Mod-ID wie `ae2` oder eine Gegenstands-ID wie `minecraft:birch_planks`. Gegenstands-IDs gehen vor Mod-IDs, danach zählt der frühere Eintrag. Passt kein Eintrag, steht meist die alphabetisch erste ID vorne. Der Verwaltungsbildschirm zeigt den verwendeten Gegenstand.
+Ohne Wahl bestimmt die Server-Einstellung `aggregatePattern.ingredientPreference` für alle Muster, welcher Gegenstand vorne steht. Standardmäßig gehen Vanilla-Gegenstände vor; aus beliebigem Glas wird also einfaches Glas. Bei mehreren Treffern zählt die Reihenfolge im Tag oder in der eingelesenen Liste. Ergänze eine Mod-ID wie `ae2` oder eine Gegenstands-ID wie `minecraft:birch_planks`. Gegenstands-IDs gehen vor Mod-IDs, danach zählt der frühere Eintrag. Passt kein Eintrag, steht meist die alphabetisch erste ID vorne. Der Verwaltungsbildschirm zeigt den verwendeten Gegenstand.
 
-Mit Gegenstands-Ersetzung nimmt AE den vorderen Gegenstand zuerst und stellt ihn her, wenn nichts auf Lager ist. Ohne Ersetzung verwenden Werkbank-, Steinsäge- und Schmiedetisch-Rezepte nur diesen. Maschinen-Rezepte nehmen jeden aufgeführten Gegenstand an, bis du einen auswählst.
+Mit Gegenstands-Ersetzung nimmt AE den vorderen Gegenstand zuerst und stellt ihn her, wenn nichts auf Lager ist. Ohne Ersetzung verwenden Werkbank-, Steinsäge- und Schmiedetisch-Rezepte nur diesen. Maschinen-Rezepte nehmen weiter jeden aufgeführten Gegenstand an, außer du wählst einen aus.
 
 Lass laufende Herstellungsaufträge fertig werden, bevor du die Liste änderst. Muster mit geändertem ersten Gegenstand werden neu veröffentlicht, und ein laufender Auftrag kann sein Muster verlieren.
 
