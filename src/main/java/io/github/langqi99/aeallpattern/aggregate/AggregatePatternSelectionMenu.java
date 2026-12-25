@@ -7,6 +7,7 @@ import appeng.api.stacks.GenericStack;
 import io.github.langqi99.aeallpattern.aggregate.filter.ExclusionReason;
 import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilterResult;
 import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRulesStore;
 import io.github.langqi99.aeallpattern.aggregate.rules.CompiledRules;
 import io.github.langqi99.aeallpattern.aggregate.rules.IngredientChoices;
 import io.github.langqi99.aeallpattern.aggregate.rules.ManualState;
@@ -26,6 +27,7 @@ import io.github.langqi99.aeallpattern.registry.ModMenus;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -727,21 +729,21 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
 
     /**
      * Whether the held item is still the pattern this menu edits: same catalog and the same stored
-     * rules. Both sides are reconciled, because a rescan reconciles only the item.
+     * rules. Both sides are reconciled, because a rescan reconciles only the item. Loading also
+     * reads a legacy selection that waited for the catalog, so no edit replaces it unseen.
      */
     private boolean holdsOwnPattern(ItemStack stack, Set<String> currentIds) {
         AggregatePatternRef ref = ModDataComponents.getAggregatePattern(stack);
         if (ref == null || !ref.libraryId().equals(libraryId)) {
             return false;
         }
-        AggregatePatternRules stored = ModDataComponents.getAggregatePatternRules(stack);
-        return (stored == null ? AggregatePatternRules.EMPTY : stored).reconciled(currentIds)
-                .equals(rules.reconciled(currentIds));
+        // On a copy, because loading writes to the item and this one may be another pattern.
+        return AggregatePatternRulesStore.load(stack.copy(), currentIds).equals(rules.reconciled(currentIds));
     }
 
     /**
-     * Server side, after every mutation: stores the reconciled rules on the held item (only the
-     * rules key), refreshes counters and marks, and re-issues the last search.
+     * Server side, after every mutation: stores the reconciled rules on the held item, refreshes
+     * counters and marks, and re-issues the last search.
      */
     private void applyRules(AggregatePatternRules updated) {
         ItemStack stack = stack();
@@ -754,11 +756,7 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
             return;
         }
         rules = updated.reconciled(currentIds);
-        if (rules.isEmpty()) {
-            ModDataComponents.clearAggregatePatternRules(stack);
-        } else {
-            ModDataComponents.setAggregatePatternRules(stack, rules);
-        }
+        AggregatePatternRulesStore.save(stack, rules, currentIds);
         inventory.setChanged();
         // The rules are part of the analysis input, so counters and marks follow them.
         boolean reissued = refreshFilterState();
@@ -832,9 +830,10 @@ public final class AggregatePatternSelectionMenu extends AbstractContainerMenu {
                 .preferredRecipes(server, ref.libraryId(), rules.ingredients()).orElseGet(List::of);
     }
 
+    /** In catalog order, which the ids stored on the item follow. */
     private Map<String, AggregateRecipe> catalogById() {
         List<AggregateRecipe> recipes = catalog();
-        Map<String, AggregateRecipe> byId = new HashMap<>(Math.max(16, recipes.size() * 2));
+        Map<String, AggregateRecipe> byId = new LinkedHashMap<>(Math.max(16, recipes.size() * 2));
         for (AggregateRecipe recipe : recipes) {
             byId.putIfAbsent(recipe.patternId(), recipe);
         }

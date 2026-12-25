@@ -393,24 +393,60 @@ public record AggregatePatternRules(
     }
 
     /**
+     * Takes over the on/off states of a legacy selection that an older version changed: a recipe it
+     * switched off is forced off, one it switched on follows the rules again. Every other state
+     * stays, as do rules, options and ingredient choices; returns this when no state differs.
+     *
+     * <p>Like {@link #migrate}, an inverted selection switches recipes off through the hash
+     * baseline, because that can be almost the whole catalog.</p>
+     */
+    public AggregatePatternRules withSelection(AggregatePatternSelection selection, Collection<String> currentIds) {
+        Set<String> listed = new HashSet<>(selection.ids());
+        // A baseline hash also switches off an enabled recipe that shares it; those need a pin by id.
+        Set<Integer> listedHashes = new HashSet<>();
+        listed.forEach(id -> listedHashes.add(id.hashCode()));
+        Map<String, Boolean> updated = new LinkedHashMap<>(manual);
+        Set<Integer> baseline = new HashSet<>(baselineOff);
+        boolean changed = false;
+        for (String id : currentIds) {
+            if (!isValidId(id)) {
+                continue;
+            }
+            boolean on = selection.inverted() == listed.contains(id);
+            if (on == (manualState(id) != ManualState.FORCED_OFF)) {
+                continue;
+            }
+            changed = true;
+            updated.remove(id);
+            if (on) {
+                baseline.remove(id.hashCode());
+            } else if (selection.inverted() && !listedHashes.contains(id.hashCode())) {
+                baseline.add(id.hashCode());
+            } else {
+                updated.put(id, false);
+            }
+        }
+        return changed ? new AggregatePatternRules(rules, updated, recipeOptions, baseline, ingredients) : this;
+    }
+
+    /**
      * The legacy selection the effective manual states alone represent over {@code currentIds},
      * reconciled. Forced-off recipes are disabled; forced-on and following recipes are enabled.
-     * Used to keep virtual ids of migrated patterns identical. Storage mode is inverted when a
+     * Older versions read it from the item, and it keeps the virtual ids of migrated patterns
+     * identical, so its result must not change. Storage mode is inverted when a
      * migration baseline or any forced-on state exists, which is what {@link #migrate} produces
      * from an inverted selection, so that equal-cost ties reconcile exactly as the original
      * selection did.
      */
     public AggregatePatternSelection legacySelection(Collection<String> currentIds) {
-        LinkedHashSet<String> current = new LinkedHashSet<>();
-        for (String id : currentIds) {
-            if (isValidId(id)) {
-                current.add(id);
-            }
-        }
+        Collection<String> current = currentIds instanceof Set<?> ? currentIds : new LinkedHashSet<>(currentIds);
         boolean inverted = !baselineOff.isEmpty();
         List<String> enabled = new ArrayList<>();
         List<String> disabled = new ArrayList<>();
         for (String id : current) {
+            if (!isValidId(id)) {
+                continue;
+            }
             ManualState state = manualState(id);
             if (state == ManualState.FORCED_OFF) {
                 disabled.add(id);
@@ -419,7 +455,10 @@ public record AggregatePatternRules(
                 inverted |= state == ManualState.FORCED_ON;
             }
         }
-        List<String> ids = inverted ? enabled : disabled;
-        return new AggregatePatternSelection(inverted, ids).reconciled(current);
+        // The same choice as AggregatePatternSelection.reconciled, without a second pass over a large catalog.
+        if (enabled.size() != disabled.size()) {
+            inverted = enabled.size() < disabled.size();
+        }
+        return new AggregatePatternSelection(inverted, inverted ? enabled : disabled);
     }
 }

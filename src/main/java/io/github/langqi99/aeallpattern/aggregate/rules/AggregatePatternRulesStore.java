@@ -1,22 +1,36 @@
 package io.github.langqi99.aeallpattern.aggregate.rules;
 
+import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
 import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.OptionalInt;
+import java.util.Set;
+import javax.annotation.Nullable;
 import net.minecraft.world.item.ItemStack;
 
-/** Loads the rules of an aggregate pattern item, migrating the legacy selection on first access. */
+/**
+ * Loads and saves the rules of an aggregate pattern item.
+ *
+ * <p>Versions before 0.2.11 only read the legacy selection. It is therefore stored next to the rules,
+ * with the on/off states they stand for: a player who puts an older JAR back keeps the deselected
+ * recipes. A hash of it tells whether such a version changed it in the meantime.</p>
+ */
 public final class AggregatePatternRulesStore {
+    /** The legacy selection repeats ids of the rules; a longer one is left out to keep the item small. */
+    public static final int MAX_MIRRORED_IDS = 4096;
+
     private AggregatePatternRulesStore() {
     }
 
     /**
-     * Returns the reconciled rules of {@code stack}. A stored rules value is reconciled and wins
-     * over a legacy selection, whose key is then cleared; otherwise a legacy selection is
-     * migrated and its key cleared. The result is written back only when it
-     * differs from what is stored, and nothing is stored for an empty result. A stored value
-     * that cannot be decoded is left untouched (with any legacy key) and loads as empty.
-     * Without any current id the catalog is not known: the item stays as it is, stored rules are
-     * returned unchanged and a legacy selection waits for its migration.
+     * Returns the reconciled rules of {@code stack} and brings its keys up to date. Without stored
+     * rules a legacy selection is migrated. Next to stored rules it only counts when an older
+     * version changed it, and then only for the recipes that version switched on or off.
+     *
+     * <p>A rules value that cannot be decoded is left untouched (with any legacy key) and loads as
+     * empty. Without any current id the catalog is not known: the item stays as it is, stored rules
+     * are returned unchanged and a legacy selection waits to be read.</p>
      */
     public static AggregatePatternRules load(ItemStack stack, Collection<String> currentIds) {
         AggregatePatternRules stored = ModDataComponents.getAggregatePatternRules(stack);
@@ -26,27 +40,76 @@ public final class AggregatePatternRulesStore {
         if (currentIds.isEmpty()) {
             return stored == null ? AggregatePatternRules.EMPTY : stored;
         }
-        AggregatePatternRules result;
-        if (stored != null) {
-            result = stored.reconciled(currentIds);
-            // Stored rules win over a legacy key written next to them; drop the stale key.
-            if (ModDataComponents.hasAggregatePatternSelection(stack)) {
-                ModDataComponents.clearAggregatePatternSelection(stack);
-            }
-        } else if (ModDataComponents.hasAggregatePatternSelection(stack)) {
-            result = AggregatePatternRules.migrate(
-                    ModDataComponents.getAggregatePatternSelection(stack), currentIds);
-            ModDataComponents.clearAggregatePatternSelection(stack);
+        // One set for every step below; with a large catalog, building it is what takes the time.
+        Set<String> current = currentIds instanceof Set<String> set ? set : new LinkedHashSet<>(currentIds);
+        AggregatePatternSelection legacy = ModDataComponents.getAggregatePatternSelection(stack);
+        AggregatePatternRules rules;
+        if (stored == null) {
+            rules = AggregatePatternRules.migrate(legacy, current);
+        } else if (changedByOlderVersion(stack, legacy, current)) {
+            rules = stored.withSelection(legacy, current).reconciled(current);
         } else {
-            result = AggregatePatternRules.EMPTY;
+            rules = stored.reconciled(current);
         }
-        if (result.isEmpty()) {
-            if (ModDataComponents.hasAggregatePatternRules(stack)) {
-                ModDataComponents.clearAggregatePatternRules(stack);
-            }
-        } else if (result != stored && !result.equals(stored)) {
-            ModDataComponents.setAggregatePatternRules(stack, result);
+        save(stack, rules, current);
+        return rules;
+    }
+
+    /**
+     * Stores reconciled rules together with the legacy selection for older versions, writing only
+     * what differs. Empty rules leave no key behind; an unknown catalog changes nothing. The ids
+     * have to come in catalog order: older versions list them that way and would rewrite the item.
+     */
+    public static void save(ItemStack stack, AggregatePatternRules rules, Collection<String> currentIds) {
+        if (currentIds.isEmpty()) {
+            return;
         }
-        return result;
+        if (rules.isEmpty()) {
+            ModDataComponents.clearAggregatePatternRules(stack);
+            clearMirror(stack);
+            return;
+        }
+        if (!rules.equals(ModDataComponents.getAggregatePatternRules(stack))) {
+            ModDataComponents.setAggregatePatternRules(stack, rules);
+        }
+        AggregatePatternSelection mirror = rules.legacySelection(currentIds);
+        if (mirror.ids().size() > MAX_MIRRORED_IDS) {
+            clearMirror(stack);
+            return;
+        }
+        if (mirror.isAllEnabled()) {
+            ModDataComponents.clearAggregatePatternSelection(stack);
+        } else if (!mirror.equals(ModDataComponents.getAggregatePatternSelection(stack))) {
+            ModDataComponents.setAggregatePatternSelection(stack, mirror);
+        }
+        OptionalInt hash = OptionalInt.of(hash(mirror));
+        if (!hash.equals(ModDataComponents.getAggregatePatternSelectionHash(stack))) {
+            ModDataComponents.setAggregatePatternSelectionHash(stack, hash.getAsInt());
+        }
+    }
+
+    private static void clearMirror(ItemStack stack) {
+        ModDataComponents.clearAggregatePatternSelection(stack);
+        ModDataComponents.clearAggregatePatternSelectionHash(stack);
+    }
+
+    /**
+     * Whether an older version changed the legacy selection since {@link #save} wrote it. One that
+     * switches everything on or off does not count: older versions also leave that behind when they
+     * cannot read the catalog.
+     */
+    private static boolean changedByOlderVersion(
+            ItemStack stack, @Nullable AggregatePatternSelection legacy, Collection<String> currentIds) {
+        OptionalInt saved = ModDataComponents.getAggregatePatternSelectionHash(stack);
+        if (legacy == null || saved.isEmpty() || saved.getAsInt() == hash(legacy)) {
+            return false;
+        }
+        AggregatePatternSelection current = legacy.reconciled(currentIds);
+        return !current.isAllEnabled() && !current.isNoneEnabled();
+    }
+
+    /** Stored on items, so it must not depend on how Java hashes a record. */
+    private static int hash(AggregatePatternSelection selection) {
+        return 31 * selection.ids().hashCode() + Boolean.hashCode(selection.inverted());
     }
 }

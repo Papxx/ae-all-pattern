@@ -47,7 +47,7 @@ public final class AggregatePatternItem extends Item {
                 .preferredRecipes(player.server, ref.libraryId())
                 .orElseGet(List::of);
         List<String> currentIds = recipes.stream().map(AggregateRecipe::patternId).toList();
-        // Loading migrates the legacy selection key into the rules key.
+        // Loading also takes in what an older version stored on the item.
         final AggregatePatternRules rules = AggregatePatternRulesStore.load(stack, currentIds);
         player.getInventory().setChanged();
         NetworkHooks.openScreen(

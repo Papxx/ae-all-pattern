@@ -1,6 +1,7 @@
 package io.github.langqi99.aeallpattern.aggregate;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -27,10 +28,23 @@ public record AggregatePatternSelection(boolean inverted, List<String> ids) {
     public static final AggregatePatternSelection ALL_ENABLED = new AggregatePatternSelection(false, List.of());
     public static final AggregatePatternSelection NONE_ENABLED = new AggregatePatternSelection(true, List.of());
 
-    public static final Codec<AggregatePatternSelection> CODEC = RecordCodecBuilder.create(instance -> instance.group(
-            Codec.BOOL.optionalFieldOf("inverted", false).forGetter(AggregatePatternSelection::inverted),
-            Codec.STRING.listOf().optionalFieldOf("ids", List.of()).forGetter(AggregatePatternSelection::ids)
-    ).apply(instance, AggregatePatternSelection::new));
+    private record Raw(boolean inverted, List<String> ids) {
+    }
+
+    /** Decoding rejects invalid ids with an error result instead of throwing. */
+    public static final Codec<AggregatePatternSelection> CODEC = RecordCodecBuilder.<Raw>create(
+            instance -> instance.group(
+                    Codec.BOOL.optionalFieldOf("inverted", false).forGetter(Raw::inverted),
+                    Codec.STRING.listOf().optionalFieldOf("ids", List.of()).forGetter(Raw::ids)
+            ).apply(instance, Raw::new)).comapFlatMap(
+            raw -> {
+                try {
+                    return DataResult.success(new AggregatePatternSelection(raw.inverted, raw.ids));
+                } catch (IllegalArgumentException error) {
+                    return DataResult.error(error::getMessage);
+                }
+            },
+            selection -> new Raw(selection.inverted, selection.ids));
 
     public static final FriendlyStreamCodec<AggregatePatternSelection> STREAM_CODEC =
             FriendlyStreamCodec.of(AggregatePatternSelection::encode, AggregatePatternSelection::decode);

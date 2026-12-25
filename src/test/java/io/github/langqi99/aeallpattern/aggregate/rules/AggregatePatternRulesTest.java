@@ -14,8 +14,13 @@ import io.github.langqi99.aeallpattern.TestMinecraftBootstrap;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternOptions;
 import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
 import io.github.langqi99.aeallpattern.aggregate.AggregateSearchMode;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.stream.Collectors;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.world.item.ItemStack;
@@ -357,6 +362,57 @@ class AggregatePatternRulesTest {
         var rules = AggregatePatternRules.EMPTY.withIngredients(someChoices());
         assertFalse(rules.isEmpty());
         assertFalse(rules.hasRulesOrOptions());
+    }
+
+    /** Published ids and older versions depend on the list form, the order and the choice at a tie. */
+    @Test
+    void legacySelectionIsWhatAnOlderVersionStoresForTheStates() {
+        var random = new Random(7);
+        for (int round = 0; round < 2_000; round++) {
+            // A catalog in any order, with repeated and invalid ids.
+            List<String> ids = random.ints(random.nextInt(14), 0, 11)
+                    .mapToObj(index -> index == 10 ? " " : "r" + index).toList();
+            Map<String, Boolean> manual = new LinkedHashMap<>();
+            Set<Integer> baseline = new HashSet<>();
+            for (int index = 0; index < 10; index++) {
+                if (random.nextInt(3) == 0) {
+                    manual.put("r" + index, random.nextInt(3) == 0);
+                }
+                if (round % 2 == 0 && random.nextInt(3) == 0) {
+                    baseline.add(("r" + index).hashCode());
+                }
+            }
+            var rules = new AggregatePatternRules(List.of(), manual, Map.of(), baseline);
+            Map<ManualState, List<String>> byState = ids.stream().filter(id -> !id.isBlank())
+                    .collect(Collectors.groupingBy(rules::manualState));
+            boolean inverted = !baseline.isEmpty() || byState.containsKey(ManualState.FORCED_ON);
+            List<String> off = byState.getOrDefault(ManualState.FORCED_OFF, List.of());
+            List<String> listed = inverted
+                    ? ids.stream().filter(id -> !id.isBlank() && !off.contains(id)).toList() : off;
+            assertEquals(new AggregatePatternSelection(inverted, listed).reconciled(ids), rules.legacySelection(ids),
+                    () -> rules + " over " + ids);
+        }
+    }
+
+    /** Caches compare the rules by identity. */
+    @Test
+    void aSelectionWithTheSameStatesReturnsTheSameRules() {
+        var ids = List.of("a", "b", "c");
+        var rules = AggregatePatternRules.migrate(new AggregatePatternSelection(true, List.of("a")), ids)
+                .withManual("c", ManualState.FOLLOW);
+        assertSame(rules, rules.withSelection(new AggregatePatternSelection(true, List.of("c", "a")), ids));
+        assertSame(rules, rules.withSelection(new AggregatePatternSelection(false, List.of("b", "gone")), ids));
+    }
+
+    /** "Aa" and "BB" have the same hash: through the baseline, switching one off would take the other along. */
+    @Test
+    void aSelectionSwitchesNoRecipeOffThroughASharedHash() {
+        assertEquals("Aa".hashCode(), "BB".hashCode());
+        var ids = List.of("Aa", "BB", "c", "d");
+        var rules = AggregatePatternRules.EMPTY.withSelection(new AggregatePatternSelection(true, List.of("Aa")), ids);
+        assertEquals(Map.of("BB", false), rules.manual());
+        assertEquals(Set.of("c".hashCode(), "d".hashCode()), rules.baselineOff());
+        assertEquals(ManualState.FOLLOW, rules.manualState("Aa"));
     }
 
     /** A catalog that cannot be read reports no id; nothing may be dropped then. */

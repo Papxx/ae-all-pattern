@@ -8,6 +8,7 @@ import io.github.langqi99.aeallpattern.aggregate.AggregatePatternSelection;
 import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
 import io.github.langqi99.aeallpattern.binding.AnchorSelection;
 import java.util.ArrayDeque;
+import java.util.OptionalInt;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
@@ -22,6 +23,7 @@ public final class ModDataComponents {
     private static final String AGGREGATE_PATTERN = "aggregate_pattern";
     private static final String AGGREGATE_PATTERN_OPTIONS = "aggregate_pattern_options";
     private static final String AGGREGATE_PATTERN_SELECTION = "aggregate_pattern_selection";
+    private static final String AGGREGATE_PATTERN_SELECTION_HASH = "aggregate_pattern_selection_hash";
     private static final String AGGREGATE_PATTERN_RULES = "aggregate_pattern_rules";
 
     private static final int RULES_CACHE_SIZE = 32;
@@ -84,6 +86,22 @@ public final class ModDataComponents {
 
     public static void clearAggregatePatternSelection(ItemStack stack) {
         remove(stack, AGGREGATE_PATTERN_SELECTION);
+    }
+
+    /** Hash of the selection as this version last stored it; older versions leave the key alone. */
+    public static OptionalInt getAggregatePatternSelectionHash(ItemStack stack) {
+        CompoundTag root = root(stack);
+        return root != null && root.contains(AGGREGATE_PATTERN_SELECTION_HASH, CompoundTag.TAG_INT)
+                ? OptionalInt.of(root.getInt(AGGREGATE_PATTERN_SELECTION_HASH))
+                : OptionalInt.empty();
+    }
+
+    public static void setAggregatePatternSelectionHash(ItemStack stack, int value) {
+        stack.getOrCreateTagElement(ROOT).putInt(AGGREGATE_PATTERN_SELECTION_HASH, value);
+    }
+
+    public static void clearAggregatePatternSelectionHash(ItemStack stack) {
+        remove(stack, AGGREGATE_PATTERN_SELECTION_HASH);
     }
 
     /** The stored rules, or null when the key is absent or its value cannot be decoded. */

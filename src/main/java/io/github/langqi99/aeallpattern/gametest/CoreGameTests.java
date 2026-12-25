@@ -2384,9 +2384,10 @@ public final class CoreGameTests {
 
         assertValueEqual(helper, AggregatePatternExpander.expand(aggregate, helper.getLevel()).size(), 1,
                 "new recipes unexpectedly became selected for an enabled-only aggregate");
-        // Expansion migrates the legacy selection against the refreshed catalog.
-        helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate),
-                "expansion did not migrate the legacy selection");
+        // Expansion migrates the legacy selection against the refreshed catalog; older versions still read it.
+        assertValueEqual(helper, ModDataComponents.getAggregatePatternSelection(aggregate),
+                new AggregatePatternSelection(true, List.of("keep-a")),
+                "the old selection key does not match the refreshed catalog");
         var stored = ModDataComponents.getAggregatePatternRules(aggregate);
         helper.assertTrue(stored != null && stored.manual().equals(Map.of("keep-a", true))
                         && stored.manualState("keep-c") == ManualState.FORCED_OFF
@@ -2525,7 +2526,8 @@ public final class CoreGameTests {
         List<String> ids = List.of("a", "b", "c");
 
         AggregatePatternRules first = AggregatePatternRulesStore.load(aggregate, ids);
-        helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate), "old selection key was not cleared");
+        assertValueEqual(helper, ModDataComponents.getAggregatePatternSelection(aggregate),
+                new AggregatePatternSelection(true, List.of("a")), "the migration changed the old selection key");
         helper.assertTrue(ModDataComponents.getAggregatePatternRules(aggregate) != null, "new rules key missing");
         helper.assertTrue(first.manualState("b") == ManualState.FORCED_OFF, "b was not migrated to forced off");
         helper.assertTrue(first.manualState("a") == ManualState.FORCED_ON, "a was not migrated to forced on");
@@ -2535,12 +2537,22 @@ public final class CoreGameTests {
         helper.assertTrue(second.equals(first), "second load returned a different value");
         helper.assertTrue(aggregate.getTag().equals(before), "second load rewrote the stack tag");
 
-        // A legacy key written next to existing rules (e.g. by an older menu) loses and is cleared.
+        // The menu of an older version, put back in the meantime, switched b on.
         ModDataComponents.setAggregatePatternSelection(aggregate, new AggregatePatternSelection(false, List.of("c")));
         AggregatePatternRules third = AggregatePatternRulesStore.load(aggregate, ids);
-        helper.assertTrue(third.equals(first), "legacy key next to rules overrode the stored rules");
-        helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate),
-                "legacy key next to rules was not cleared");
+        assertValueEqual(helper, ids.stream().map(third::manualState).toList(),
+                List.of(ManualState.FORCED_ON, ManualState.FOLLOW, ManualState.FORCED_OFF),
+                "the change of an older version was not taken over");
+        assertValueEqual(helper, ModDataComponents.getAggregatePatternSelection(aggregate),
+                new AggregatePatternSelection(false, List.of("c")), "the old selection key does not match the rules");
+
+        // Without the hash nothing tells a change from a leftover, so the stored rules win.
+        ModDataComponents.clearAggregatePatternSelectionHash(aggregate);
+        ModDataComponents.setAggregatePatternSelection(aggregate, new AggregatePatternSelection(false, List.of("b")));
+        assertValueEqual(helper, AggregatePatternRulesStore.load(aggregate, ids), third,
+                "an old selection key without a hash overrode the stored rules");
+        assertValueEqual(helper, ModDataComponents.getAggregatePatternSelection(aggregate),
+                new AggregatePatternSelection(false, List.of("c")), "the leftover old selection key was kept");
 
         ItemStack untouched = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
         ModDataComponents.setAggregatePattern(untouched, ref);
@@ -2606,7 +2618,8 @@ public final class CoreGameTests {
         AggregatePatternExpander.clearCaches();
 
         List<IPatternDetails> children = AggregatePatternExpander.expand(aggregate, level);
-        helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate), "expand did not migrate");
+        assertValueEqual(helper, ModDataComponents.getAggregatePatternSelection(aggregate), selection,
+                "the migration changed the old selection key");
         helper.assertTrue(ModDataComponents.hasAggregatePatternRules(aggregate), "expand did not store rules");
         assertValueEqual(helper, new HashSet<>(virtualIds(children)), legacyIds,
                 "migrated inverted selection changed the published virtual ids");
@@ -2639,7 +2652,8 @@ public final class CoreGameTests {
         AggregatePatternExpander.clearCaches();
 
         List<IPatternDetails> children = AggregatePatternExpander.expand(aggregate, level);
-        helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate), "expand did not migrate");
+        assertValueEqual(helper, ModDataComponents.getAggregatePatternSelection(aggregate), selection,
+                "the migration changed the old selection key");
         helper.assertTrue(ModDataComponents.hasAggregatePatternRules(aggregate), "expand did not store rules");
         assertValueEqual(helper, new HashSet<>(virtualIds(children)), legacyIds,
                 "migrated large inverted selection changed the published virtual ids");
@@ -3616,8 +3630,8 @@ public final class CoreGameTests {
         helper.assertTrue(stored != null && stored.manualState("selection-gold") == ManualState.FORCED_OFF
                         && stored.manualState("selection-iron") == ManualState.FORCED_OFF,
                 "clicked pattern was not forced off on the held item: " + stored);
-        helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate),
-                "the menu wrote the legacy selection key");
+        assertValueEqual(helper, ModDataComponents.getAggregatePatternSelection(aggregate),
+                AggregatePatternSelection.NONE_ENABLED, "an older version does not see that everything is off");
         helper.assertTrue(AggregatePatternExpander.expand(aggregate, helper.getLevel()).isEmpty(),
                 "fully deselected aggregate still published patterns");
 
@@ -3632,7 +3646,7 @@ public final class CoreGameTests {
         helper.assertFalse(ModDataComponents.hasAggregatePatternRules(aggregate),
                 "reset-manual did not remove the empty rules component");
         helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate),
-                "the menu wrote the legacy selection key");
+                "reset-manual left the old selection key behind");
         assertValueEqual(helper, AggregatePatternExpander.expand(aggregate, helper.getLevel()).size(), 2,
                 "reset-manual did not restore every child pattern");
 
@@ -5751,6 +5765,7 @@ public final class CoreGameTests {
                 .withIngredients(forRecipe("c", Items.BIRCH_PLANKS));
         ModDataComponents.setAggregatePatternRules(stored, rules);
         ModDataComponents.setAggregatePatternSelection(stored, new AggregatePatternSelection(false, List.of("c")));
+        ModDataComponents.setAggregatePatternSelectionHash(stored, 1);
         net.minecraft.nbt.CompoundTag storedTag = stored.getTag().copy();
         assertValueEqual(helper, AggregatePatternRulesStore.load(stored, List.of()), rules, "rules were dropped");
         assertValueEqual(helper, stored.getTag(), storedTag, "the item was rewritten");
@@ -5809,10 +5824,22 @@ public final class CoreGameTests {
         assertValueEqual(helper, ModDataComponents.getAggregatePatternRules(aggregate), rules,
                 "an edit without a catalog was stored");
 
+        ItemStack waiting = new ItemStack(ModItems.AGGREGATE_PATTERN.get());
+        ModDataComponents.setAggregatePattern(waiting, ref);
+        ModDataComponents.setAggregatePatternSelection(
+                waiting, new AggregatePatternSelection(false, List.of("lost-1-raw")));
+        var otherPlayer = filterMenuPlayer(helper, waiting);
+        var openMenu = filterSelectionMenu(otherPlayer, waiting, helper);
+
         library.replace(server, ref.libraryId(), catalyst, machine, List.of(
                 scannedRecipe("lost-2-nugget", "kjs/lost", Items.IRON_NUGGET, 1),
                 scannedRecipe("lost-2-raw", "kjs/lost_2", Items.RAW_IRON, 1)));
         AggregatePatternExpander.clearCaches();
+        // The rescan came while this menu was open, so its rules do not know the old selection.
+        openMenu.editRule(otherPlayer, new AggregateRuleEditPayload(AggregateRuleEditPayload.Op.ADD, 0, new RecipeRule(
+                "@minecraft", AggregateSearchMode.OUTPUTS, RuleAction.EXCLUDE, OptionOverrides.NONE)));
+        assertValueEqual(helper, firstInputs(AggregatePatternExpander.expand(waiting, helper.getLevel())),
+                List.of(Items.IRON_NUGGET), "an edit replaced the old selection that waited for the catalog");
         assertValueEqual(helper, firstInputs(AggregatePatternExpander.expand(aggregate, helper.getLevel())),
                 List.of(Items.IRON_NUGGET), "the pin no longer matches after the rescan");
         assertValueEqual(helper, ModDataComponents.getAggregatePatternRules(aggregate), rules,
@@ -5908,7 +5935,7 @@ public final class CoreGameTests {
                         && stored.rules().size() == 1,
                 "forced-on state was not stored with the rule: " + stored);
         helper.assertFalse(ModDataComponents.hasAggregatePatternSelection(aggregate),
-                "the menu wrote the legacy selection key");
+                "nothing is switched off by hand, but the old selection key exists");
 
         helper.assertTrue(menu.clickTile(player, entryIndex(menu, "tile-gold")),
                 "menu rejected the second tile click");
@@ -5925,6 +5952,32 @@ public final class CoreGameTests {
         clickTileAndCheck(helper, player, menu, "tile-gold", false, ManualState.FORCED_OFF);
         clickTileAndCheck(helper, player, menu, "tile-gold", true, ManualState.FOLLOW);
         clickTileAndCheck(helper, player, menu, "tile-gold", false, ManualState.FORCED_OFF);
+        helper.succeed();
+    }
+
+    /** An older version put back has to find the clicks, and the next expansion has nothing left to write. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void tileClicksStayReadableForOlderVersions(GameTestHelper helper) {
+        List<AggregateRecipe> recipes = new ArrayList<>();
+        for (int index = 0; index < 12; index++) {
+            recipes.add(libraryRefreshRecipe("mirror-" + index, Items.IRON_INGOT));
+        }
+        ItemStack aggregate = rulesAggregate(helper, "rules_mirror_machine", recipes);
+        var player = filterMenuPlayer(helper, aggregate);
+        var menu = filterSelectionMenu(player, aggregate, helper);
+        menu.applySearch(player, "", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
+        // By hash these four would come in the order 11, 3, 2, 5.
+        for (String id : List.of("mirror-5", "mirror-11", "mirror-3", "mirror-2")) {
+            clickTileAndCheck(helper, player, menu, id, false, ManualState.FORCED_OFF);
+        }
+        assertValueEqual(helper, ModDataComponents.getAggregatePatternSelection(aggregate),
+                new AggregatePatternSelection(false, List.of("mirror-2", "mirror-3", "mirror-5", "mirror-11")),
+                "the old selection key does not hold the clicks in catalog order");
+
+        net.minecraft.nbt.CompoundTag before = aggregate.getTag().copy();
+        assertValueEqual(helper, AggregatePatternExpander.expand(aggregate, helper.getLevel()).size(), 8,
+                "the expansion does not match the clicks");
+        assertValueEqual(helper, aggregate.getTag(), before, "the expansion wrote the item again");
         helper.succeed();
     }
 
