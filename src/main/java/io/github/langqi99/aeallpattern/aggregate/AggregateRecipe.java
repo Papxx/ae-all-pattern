@@ -132,6 +132,19 @@ public record AggregateRecipe(
                 probabilisticOutputMask, processingTicks, hidden);
     }
 
+    /** The same recipe under another pattern id. */
+    AggregateRecipe withPatternId(String id) {
+        return new AggregateRecipe(id, recipeId, kind, inputs, inputSlots, outputs,
+                probabilisticOutputMask, processingTicks, hiddenIngredients);
+    }
+
+    /** The same recipe with other input candidates; the pattern id keeps identifying it. */
+    public AggregateRecipe withInputSlots(List<AggregateInputSlot> slots) {
+        return new AggregateRecipe(patternId, recipeId, kind,
+                slots.stream().map(AggregateInputSlot::primary).toList(), slots, outputs,
+                probabilisticOutputMask, processingTicks, hiddenIngredients);
+    }
+
     public boolean isProbabilisticOutput(int index) {
         return index >= 0 && index < outputs.size() && (probabilisticOutputMask & (1 << index)) != 0;
     }
