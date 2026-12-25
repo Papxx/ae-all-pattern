@@ -48,11 +48,14 @@ public record IngredientChoices(List<AEItemKey> everywhere, Map<String, List<AEI
         return byRecipe.getOrDefault(recipeId, List.of());
     }
 
-    /** Replaces the item of one ingredient; {@code accepted} tells which items it allows, null clears. */
+    /**
+     * Replaces the item of one ingredient of one recipe; {@code accepted} tells which items it allows,
+     * null clears.
+     */
     public IngredientChoices withRecipeChoice(
             String recipeId, @Nullable AEItemKey item, Predicate<AEItemKey> accepted) {
         List<AEItemKey> current = forRecipe(recipeId);
-        List<AEItemKey> updated = replaced(current, item, accepted);
+        List<AEItemKey> updated = picked(current, item, accepted);
         if (updated.equals(current)) {
             return this;
         }
@@ -61,16 +64,20 @@ public record IngredientChoices(List<AEItemKey> everywhere, Map<String, List<AEI
         return new IngredientChoices(everywhere, recipes);
     }
 
-    /** Like {@link #withRecipeChoice}, for every recipe of the pattern. */
+    /**
+     * Picks for every recipe of the pattern. Older picks stay, because other recipes accept other
+     * items; the latest accepted one leads. Null clears every item {@code accepted} allows.
+     */
     public IngredientChoices withPatternChoice(@Nullable AEItemKey item, Predicate<AEItemKey> accepted) {
-        List<AEItemKey> updated = replaced(everywhere, item, accepted);
+        // For one item only that item itself gives way; it moves to the front.
+        List<AEItemKey> updated = picked(everywhere, item, item == null ? accepted : plain(item)::equals);
         return updated.equals(everywhere) ? this : new IngredientChoices(updated, byRecipe);
     }
 
-    private static List<AEItemKey> replaced(
-            List<AEItemKey> current, @Nullable AEItemKey item, Predicate<AEItemKey> accepted) {
+    private static List<AEItemKey> picked(
+            List<AEItemKey> current, @Nullable AEItemKey item, Predicate<AEItemKey> removed) {
         List<AEItemKey> updated = new ArrayList<>(current);
-        updated.removeIf(accepted);
+        updated.removeIf(removed);
         if (item != null) {
             updated.add(0, plain(item));
         }

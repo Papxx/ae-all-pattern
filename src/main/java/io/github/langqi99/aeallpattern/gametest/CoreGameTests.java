@@ -5834,6 +5834,34 @@ public final class CoreGameTests {
         }
     }
 
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void aPickForTheWholePatternKeepsEarlierPicksOfOtherRecipes(GameTestHelper helper) {
+        AggregateInputSlot two = new AggregateInputSlot(
+                List.of(stack(Items.OAK_PLANKS, 1), stack(Items.BIRCH_PLANKS, 1)), Optional.empty());
+        AggregateInputSlot three = new AggregateInputSlot(List.of(
+                stack(Items.OAK_PLANKS, 1), stack(Items.BIRCH_PLANKS, 1), stack(Items.SPRUCE_PLANKS, 1)),
+                Optional.empty());
+        ItemStack aggregate = rulesMenuAggregate(helper, "menu_overlap_machine",
+                new AggregateRecipe("overlap-two", new ResourceLocation("aeallpattern", "overlap_two"),
+                        AggregatePatternKind.PROCESSING, List.of(two.primary()), List.of(two),
+                        List.of(stack(Items.STICK, 1)), 1),
+                new AggregateRecipe("overlap-three", new ResourceLocation("aeallpattern", "overlap_three"),
+                        AggregatePatternKind.PROCESSING, List.of(three.primary()), List.of(three),
+                        List.of(stack(Items.BOWL, 1)), 1));
+        var player = filterMenuPlayer(helper, aggregate);
+        withPreference(List.of("minecraft"), () -> {
+            var menu = filterSelectionMenu(player, aggregate, helper);
+            menu.applySearch(player, "", AggregateSearchMode.OUTPUTS, 0, UUID.randomUUID());
+            menu.setIngredients(player, "overlap-two", List.of(change(0, null, Items.BIRCH_PLANKS)));
+            menu.setIngredients(player, "overlap-three", List.of(change(0, null, Items.SPRUCE_PLANKS)));
+            assertValueEqual(helper, leadingInput(helper, child(helper, aggregate, "overlap-three"), 1),
+                    AEItemKey.of(Items.SPRUCE_PLANKS), "the later pick does not lead");
+            assertValueEqual(helper, leadingInput(helper, child(helper, aggregate, "overlap-two"), 1),
+                    AEItemKey.of(Items.BIRCH_PLANKS), "a pick in another recipe removed the earlier one");
+        });
+        helper.succeed();
+    }
+
     private static ItemStack rulesMenuAggregate(GameTestHelper helper, String machine, AggregateRecipe... recipes) {
         net.minecraft.server.MinecraftServer server = helper.getLevel().getServer();
         AggregatePatternRef ref = AggregatePatternLibrary.get(server).put(

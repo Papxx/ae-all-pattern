@@ -36,9 +36,21 @@ class IngredientChoicesTest {
     }
 
     @Test
-    void aPickReplacesTheItemOfTheSameIngredient() {
+    void aPickForThePatternKeepsOlderPicksOfTheSameIngredient() {
         var picked = everywhere(oak, glass).withPatternChoice(birch, planks);
-        assertEquals(List.of(birch, glass), picked.everywhere());
+        assertEquals(List.of(birch, oak, glass), picked.everywhere());
+    }
+
+    @Test
+    void pickingAnOlderItemAgainMovesItToTheFront() {
+        var picked = everywhere(birch, glass, oak).withPatternChoice(oak, planks);
+        assertEquals(List.of(oak, birch, glass), picked.everywhere());
+    }
+
+    @Test
+    void aPickForOneRecipeReplacesTheItemOfTheSameIngredient() {
+        var picked = IngredientChoices.EMPTY.withRecipeChoice("a", oak, planks).withRecipeChoice("a", birch, planks);
+        assertEquals(List.of(birch), picked.forRecipe("a"));
     }
 
     @Test
