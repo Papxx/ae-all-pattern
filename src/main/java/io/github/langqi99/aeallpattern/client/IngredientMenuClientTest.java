@@ -240,7 +240,8 @@ final class IngredientMenuClientTest {
     }
 
     private static void click(double x, double y, int button) {
-        require(Minecraft.getInstance().screen.mouseClicked(x, y, button), "nothing reacted to the click at " + x + ", " + y);
+        require(Minecraft.getInstance().screen.mouseClicked(x, y, button),
+                "nothing reacted to the click at " + x + ", " + y);
     }
 
     private static void next(Step following) {

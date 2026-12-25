@@ -82,7 +82,8 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
     static final int UNSELECTED_OUTLINE = 0xFF77798B;
     private static final int PANEL_BG = 0xFFC9CAD4;
     private static final int PANEL_BORDER = 0xFF454559;
-    private static final int PANEL_INNER = 0xFFF0F0F5;
+    static final int PANEL_INNER = 0xFFF0F0F5;
+    static final int COUNT_TEXT = 0xFF67677A;
     static final int SCROLLBAR_TRACK = 0xFFA7A9B8;
     static final int SCROLLBAR_THUMB = 0xFF686A7D;
     private static final int SEARCH_FILL = 0xFFAEB3C7;
@@ -1113,7 +1114,7 @@ public final class AggregatePatternSelectionScreen extends AbstractContainerScre
             count = menu.selectedCount() + " / " + menu.totalRecipeCount();
         }
         String visibleCount = font.plainSubstrByWidth(count, countWidth);
-        graphics.drawString(font, visibleCount, countX, imageHeight - 18, 0xFF67677A, false);
+        graphics.drawString(font, visibleCount, countX, imageHeight - 18, COUNT_TEXT, false);
 
         if (showPagination) {
             String page = (currentResultPage + 1) + " / " + resultPageCount;

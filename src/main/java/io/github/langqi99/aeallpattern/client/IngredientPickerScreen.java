@@ -209,7 +209,7 @@ final class IngredientPickerScreen extends Screen {
         if (shown.isEmpty()) {
             Component none = Component.translatable(KEY + "no_results");
             graphics.drawString(font, none, left + (PANEL_WIDTH - font.width(none)) / 2,
-                    top + GRID_Y + VISIBLE_ROWS * CELL / 2 - 4, 0xFF67677A, false);
+                    top + GRID_Y + VISIBLE_ROWS * CELL / 2 - 4, AggregatePatternSelectionScreen.COUNT_TEXT, false);
             return;
         }
         int first = scrollRow * COLUMNS;

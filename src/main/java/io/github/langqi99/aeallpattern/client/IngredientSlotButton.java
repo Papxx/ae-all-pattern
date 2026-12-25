@@ -18,8 +18,6 @@ import org.jetbrains.annotations.NotNull;
 final class IngredientSlotButton extends AbstractButton {
     static final int SIZE = 18;
     private static final String KEY = "gui.aeallpattern.aggregate_rules.editor.ingredient.";
-    private static final int CHOOSABLE_OUTLINE = 0xFF2F929D;
-    private static final int FIXED_OUTLINE = 0xFF777789;
 
     private final IngredientRow row;
     private final Runnable open;
@@ -61,7 +59,7 @@ final class IngredientSlotButton extends AbstractButton {
         int background = active && isHoveredOrFocused() ? 0xFFE7E7EE : 0xFFB8B8C3;
         graphics.fill(getX(), getY(), getX() + width, getY() + height, background);
         graphics.renderOutline(getX(), getY(), width, height,
-                row.choosable() ? CHOOSABLE_OUTLINE : FIXED_OUTLINE);
+                row.choosable() ? AggregatePatternSelectionScreen.SELECTED_OUTLINE : RuleEditorScreen.PANEL_OUTLINE);
         Minecraft minecraft = Minecraft.getInstance();
         AEKey key = row.shown();
         AEKeyRendering.drawInGui(minecraft, graphics, getX() + 1, getY() + 1, key);
@@ -71,9 +69,10 @@ final class IngredientSlotButton extends AbstractButton {
             // A tab of the frame in the top right corner with an arrow pointing down.
             int x = getX() + width - 8;
             int y = getY() + 1;
-            graphics.fill(x, y, x + 7, y + 5, CHOOSABLE_OUTLINE);
+            graphics.fill(x, y, x + 7, y + 5, AggregatePatternSelectionScreen.SELECTED_OUTLINE);
             for (int step = 0; step < 3; step++) {
-                graphics.fill(x + 1 + step, y + 1 + step, x + 6 - step, y + 2 + step, 0xFFF0F0F5);
+                graphics.fill(x + 1 + step, y + 1 + step, x + 6 - step, y + 2 + step,
+                        AggregatePatternSelectionScreen.PANEL_INNER);
             }
         }
         long amount = row.automatic().amount();
