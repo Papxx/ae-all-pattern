@@ -13,6 +13,11 @@ import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilter;
 import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilterResult;
 import io.github.langqi99.aeallpattern.aggregate.filter.RecipeSetFilterSettings;
 import io.github.langqi99.aeallpattern.aggregate.filter.RecipeShape;
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRules;
+import io.github.langqi99.aeallpattern.aggregate.rules.AggregatePatternRulesStore;
+import io.github.langqi99.aeallpattern.aggregate.rules.CompiledRules;
+import io.github.langqi99.aeallpattern.aggregate.rules.IngredientChoices;
+import io.github.langqi99.aeallpattern.aggregate.rules.RuleEvaluator;
 import io.github.langqi99.aeallpattern.config.AeAllPatternCommonConfig;
 import io.github.langqi99.aeallpattern.recipe.RecipeIndexService;
 import io.github.langqi99.aeallpattern.registry.ModDataComponents;
@@ -24,9 +29,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
@@ -89,17 +97,26 @@ public final class AggregatePatternExpander {
     /** True in GameTest runs: the scheduled path then behaves like the synchronous one. */
     private static volatile boolean synchronousMode;
 
+    /**
+     * Advances whenever the caches are cleared. A job of an older epoch may hold recipes of a
+     * replaced catalog, even when its {@link CacheKey} equals the current one.
+     */
+    private static long epoch;
+
     private record CacheKey(
             UUID libraryId, long recipeGeneration, String contentHash, int recipeCount,
-            int optionsFlags, int selectionHash) {
+            int optionsFlags, int selectionHash, IngredientChoices choices) {
     }
 
     /** Published children of one aggregate plus the recipe set filter analysis that shaped them. */
     private record Expansion(List<IPatternDetails> children, RecipeSetFilterResult filter) {
     }
 
-    /** Key for the per-child cache: the caller's virtual id prefix plus the recipe identity. */
-    private record RecipeCacheKey(String prefix, String patternId, int optionsFlags, long generation) {
+    /**
+     * Key for the per-child cache: the caller's virtual id prefix plus the whole recipe. The
+     * pattern id alone is not enough, a refreshed catalog keeps it while the content changes.
+     */
+    private record RecipeCacheKey(String prefix, AggregateRecipe recipe, int optionsFlags, long generation) {
     }
 
     /** Resolved inputs of one expansion request, shared by both paths. */
@@ -108,17 +125,19 @@ public final class AggregatePatternExpander {
             net.minecraft.server.level.ServerLevel level,
             List<AggregateRecipe> recipes,
             AggregatePatternOptions options,
-            AggregatePatternSelection selection,
+            CompiledRules rules,
+            String virtualIdSuffix,
             CacheKey key,
             Map<CacheKey, Expansion> cache) {
     }
 
     private static final class PendingExpansion {
         final CacheKey key;
-        final long recipeGeneration;
+        final long epoch;
         final net.minecraft.server.level.ServerLevel level;
         final AggregatePatternOptions options;
-        final AggregatePatternSelection selection;
+        final CompiledRules rules;
+        final String virtualIdSuffix;
         final List<AggregateRecipe> recipes;
         final List<IPatternDetails> partial = new ArrayList<>();
         /** Source recipe of each {@link #partial} child, for the recipe set filters on completion. */
@@ -128,10 +147,11 @@ public final class AggregatePatternExpander {
 
         PendingExpansion(ExpansionContext context) {
             this.key = context.key();
-            this.recipeGeneration = RecipeIndexService.generation();
+            this.epoch = AggregatePatternExpander.epoch;
             this.level = context.level();
             this.options = context.options();
-            this.selection = context.selection();
+            this.rules = context.rules();
+            this.virtualIdSuffix = context.virtualIdSuffix();
             this.recipes = context.recipes();
         }
     }
@@ -139,8 +159,12 @@ public final class AggregatePatternExpander {
     private AggregatePatternExpander() {
     }
 
-    /** Drops every cached expansion; called when the recipe datapack generation advances. */
+    /**
+     * Drops every cached expansion and outdates the running ones; called when the recipe datapack
+     * generation advances or a catalog is replaced.
+     */
     public static void clearCaches() {
+        epoch++;
         EXPANSION_CACHE.clear();
         RECIPE_EXPANSION_CACHE.clear();
     }
@@ -173,37 +197,51 @@ public final class AggregatePatternExpander {
         }
         MinecraftServer server = serverLevel.getServer();
         List<AggregateRecipe> recipes = AggregatePatternLibrary.get(server)
-                .recipes(server, ref.libraryId()).orElse(List.of());
+                .preferredRecipes(server, ref.libraryId()).orElse(List.of());
         AggregatePatternOptions savedOptions =
                 ModDataComponents.getAggregatePatternOptions(aggregateStack);
         AggregatePatternOptions options = savedOptions == null ? AggregatePatternOptions.DEFAULT : savedOptions;
-        AggregatePatternSelection selection =
-                ModDataComponents.getAggregatePatternSelection(aggregateStack);
-        if (selection != null) {
-            AggregatePatternSelection reconciled = selection.reconciled(
-                    recipes.stream().map(AggregateRecipe::patternId).toList());
-            // Catalogs are refreshed independently of their physical item copies. Normalize
-            // the component on first real use as well as when the management menu opens, so
-            // deleted ids do not remain in provider inventories forever and the item always
-            // keeps the smaller of the enabled/disabled id sets.
-            if (!reconciled.equals(selection)) {
-                if (reconciled.isAllEnabled()) {
-                    ModDataComponents.clearAggregatePatternSelection(aggregateStack);
-                } else {
-                    ModDataComponents.setAggregatePatternSelection(aggregateStack, reconciled);
-                }
-            }
-            selection = reconciled;
+        // The store migrates a legacy selection and reconciles stored rules with the catalog.
+        // Plain patterns skip it, so they never build the id list.
+        List<String> currentIds = null;
+        AggregatePatternRules rules = AggregatePatternRules.EMPTY;
+        if (ModDataComponents.hasAggregatePatternRules(aggregateStack)
+                || ModDataComponents.hasAggregatePatternSelection(aggregateStack)) {
+            currentIds = recipes.stream().map(AggregateRecipe::patternId).toList();
+            rules = AggregatePatternRulesStore.load(aggregateStack, currentIds);
         }
+        CompiledRules compiled = CompiledRules.of(rules);
+        String virtualIdSuffix = virtualIdSuffix(rules, compiled, currentIds);
 
-        int selectionHash = selection == null || selection.isAllEnabled() ? 0 : selection.hashCode();
+        int selectionHash = rules.isEmpty() ? 0 : compiled.stableHash();
         CacheKey key = new CacheKey(
                 ref.libraryId(), RecipeIndexService.generation(),
                 AggregatePatternLibrary.get(server).find(ref.libraryId())
                         .map(AggregatePatternLibrary.Entry::contentHash).orElse("missing"),
-                recipes.size(), options.flags(), selectionHash);
+                recipes.size(), options.flags(), selectionHash, rules.ingredients());
+        // The choices change no ids, so the rules above were loaded against the view without them.
+        recipes = AggregatePatternLibrary.get(server)
+                .preferredRecipes(server, ref.libraryId(), rules.ingredients()).orElse(List.of());
         Map<CacheKey, Expansion> cache = expansionCache(server);
-        return new ExpansionContext(ref, serverLevel, recipes, options, selection, key, cache);
+        return new ExpansionContext(ref, serverLevel, recipes, options, compiled, virtualIdSuffix, key, cache);
+    }
+
+    /**
+     * Pattern-wide part of every child's virtual id. Folding the rules into it makes providers
+     * observe rule changes the same way they observe option-flag changes. Patterns with manual
+     * states only keep the legacy selection suffix, so migrated patterns publish byte-identical
+     * virtual ids and running crafting jobs keep their patterns.
+     */
+    private static String virtualIdSuffix(
+            AggregatePatternRules rules, CompiledRules compiled, List<String> currentIds) {
+        if (rules.isEmpty()) {
+            return "";
+        }
+        if (rules.hasRulesOrOptions()) {
+            return ":rules=" + Integer.toUnsignedString(compiled.stableHash(), 16);
+        }
+        AggregatePatternSelection legacy = rules.legacySelection(currentIds);
+        return legacy.isAllEnabled() ? "" : ":sel=" + Integer.toUnsignedString(legacy.hashCode(), 16);
     }
 
     private static Map<CacheKey, Expansion> expansionCache(MinecraftServer server) {
@@ -218,23 +256,26 @@ public final class AggregatePatternExpander {
         });
     }
 
-    /** One child expansion shared by both the synchronous and the scheduled path. */
+    /**
+     * One child expansion shared by both the synchronous and the scheduled path; {@code null}
+     * when the rules do not publish the recipe or it cannot be expanded.
+     */
     private static IPatternDetails expandOne(
             AggregateRecipe recipe,
             AggregatePatternOptions options,
-            AggregatePatternSelection selection,
+            CompiledRules rules,
+            String virtualIdSuffix,
             net.minecraft.server.level.ServerLevel level) {
-        if (selection != null && !selection.isEnabled(recipe.patternId())) {
-            return null;
-        }
-        // Folding the selection into the virtual id makes providers observe selection
-        // changes the same way they observe option-flag changes.
-        String virtualIdPrefix = "aggregate:" + recipe.patternId();
-        if (selection != null && !selection.isAllEnabled()) {
-            virtualIdPrefix += ":sel=" + Integer.toUnsignedString(selection.hashCode(), 16);
-        }
         try {
-            return expandRecipe(recipe, options, level, virtualIdPrefix);
+            AggregatePatternOptions effective = options;
+            if (!rules.isEmpty()) {
+                RuleEvaluator.Resolution resolution = rules.resolve(recipe, options);
+                if (!resolution.published()) {
+                    return null;
+                }
+                effective = resolution.options();
+            }
+            return expandRecipe(recipe, effective, level, "aggregate:" + recipe.patternId() + virtualIdSuffix);
         } catch (RuntimeException error) {
             AeAllPattern.LOGGER.debug(
                     "Failed to expand aggregate child {} as {}", recipe.recipeId(), recipe.kind(), error);
@@ -275,7 +316,8 @@ public final class AggregatePatternExpander {
             return children.isEmpty() ? FirstChild.NONE : new FirstChild(children.get(0), false);
         }
         for (AggregateRecipe recipe : context.recipes()) {
-            IPatternDetails details = expandOne(recipe, context.options(), context.selection(), context.level());
+            IPatternDetails details = expandOne(
+                    recipe, context.options(), context.rules(), context.virtualIdSuffix(), context.level());
             if (details != null) {
                 return new FirstChild(details, false);
             }
@@ -352,7 +394,8 @@ public final class AggregatePatternExpander {
         List<IPatternDetails> expanded = new ArrayList<>(context.recipes().size());
         List<AggregateRecipe> sources = new ArrayList<>(context.recipes().size());
         for (AggregateRecipe recipe : context.recipes()) {
-            IPatternDetails details = expandOne(recipe, context.options(), context.selection(), context.level());
+            IPatternDetails details = expandOne(
+                    recipe, context.options(), context.rules(), context.virtualIdSuffix(), context.level());
             if (details != null) {
                 expanded.add(details);
                 sources.add(recipe);
@@ -364,8 +407,9 @@ public final class AggregatePatternExpander {
     }
 
     /**
-     * Runs the recipe set rules over the published children (after selection and the per-recipe
-     * filters) and drops the excluded ones. With every rule off the children pass through untouched.
+     * Runs the recipe set rules over the published children (after the recipe rules and the
+     * per-recipe filters) and drops the excluded ones. With every rule off the children pass
+     * through untouched.
      */
     private static Expansion applyRecipeFilters(
             List<AggregateRecipe> sources, List<IPatternDetails> children, AggregatePatternOptions options) {
@@ -429,7 +473,7 @@ public final class AggregatePatternExpander {
         MinecraftServer server = context.level().getServer();
         List<PendingExpansion> jobs = PENDING.computeIfAbsent(server, ignored -> new ArrayList<>());
         for (PendingExpansion job : jobs) {
-            if (job.key.equals(context.key())) {
+            if (job.epoch == epoch && job.key.equals(context.key())) {
                 if (onCompletion != null) {
                     job.completionCallbacks.add(onCompletion);
                 }
@@ -466,7 +510,7 @@ public final class AggregatePatternExpander {
         java.util.Iterator<PendingExpansion> iterator = jobs.iterator();
         while (iterator.hasNext()) {
             PendingExpansion job = iterator.next();
-            if (job.recipeGeneration != RecipeIndexService.generation()) {
+            if (job.epoch != epoch) {
                 iterator.remove();
                 completions.addAll(job.completionCallbacks);
                 continue;
@@ -475,7 +519,7 @@ public final class AggregatePatternExpander {
             while (job.cursor < job.recipes.size() && steps < SCHEDULED_MAX_STEPS_PER_TICK) {
                 AggregateRecipe recipe = job.recipes.get(job.cursor++);
                 steps++;
-                IPatternDetails details = expandOne(recipe, job.options, job.selection, job.level);
+                IPatternDetails details = expandOne(recipe, job.options, job.rules, job.virtualIdSuffix, job.level);
                 if (details != null) {
                     job.partial.add(details);
                     job.partialSources.add(recipe);
@@ -523,7 +567,7 @@ public final class AggregatePatternExpander {
                     }
                 });
         RecipeCacheKey key = new RecipeCacheKey(
-                virtualIdPrefix, recipe.patternId(), options.flags(), RecipeIndexService.generation());
+                virtualIdPrefix, recipe, options.flags(), RecipeIndexService.generation());
         IPatternDetails cached = cache.get(key);
         if (cached != null) {
             return cached;
@@ -591,6 +635,7 @@ public final class AggregatePatternExpander {
     static boolean consumesDurability(IPatternDetails details) {
         for (IPatternDetails.IInput input : details.getInputs()) {
             for (GenericStack candidate : input.getPossibleInputs()) {
+                if (candidate == null) continue;
                 if (isDurabilityLoss(candidate.what(), input.getRemainingKey(candidate.what()))) {
                     return true;
                 }
@@ -680,6 +725,10 @@ public final class AggregatePatternExpander {
                         .filter(slot -> !removeInput(slot, options, level))
                         .toList()
                 : recipe.inputSlots();
+        if (!options.allowItemSubstitutions()) {
+            // Without substitution a picked item is the only one; automatic ones stay open.
+            slots = slots.stream().map(AggregateInputSlot::onlyChosen).toList();
+        }
 
         if (options.splitSameItems()) {
             List<AggregateInputSlot> result = new ArrayList<>();
@@ -810,7 +859,9 @@ public final class AggregatePatternExpander {
             return ItemStack.EMPTY;
         }
         CraftingRecipe recipe = found.orElseThrow();
-        ItemStack[] grid = recipe.getIngredients().isEmpty() ? storedGrid : craftingGrid(recipe);
+        ItemStack[] grid = recipe.getIngredients().isEmpty()
+                ? storedGrid
+                : craftingGrid(recipe, aggregate);
         if (Arrays.stream(grid).allMatch(ItemStack::isEmpty)) {
             return ItemStack.EMPTY;
         }
@@ -851,7 +902,7 @@ public final class AggregatePatternExpander {
         if (rawRecipe.isEmpty() || !(rawRecipe.orElseThrow() instanceof StonecutterRecipe recipe)) {
             return ItemStack.EMPTY;
         }
-        AEItemKey input = itemKey(aggregate.inputs().get(0));
+        AEItemKey input = acceptedItem(aggregate, recipe.getIngredients().get(0)::test, level);
         AEItemKey output = itemKey(aggregate.outputs().get(0));
         if (input == null || output == null) {
             return ItemStack.EMPTY;
@@ -868,9 +919,9 @@ public final class AggregatePatternExpander {
         if (rawRecipe.isEmpty() || !(rawRecipe.orElseThrow() instanceof SmithingRecipe recipe)) {
             return ItemStack.EMPTY;
         }
-        AEItemKey template = findItemKey(aggregate.inputs(), recipe::isTemplateIngredient);
-        AEItemKey base = findItemKey(aggregate.inputs(), recipe::isBaseIngredient);
-        AEItemKey addition = findItemKey(aggregate.inputs(), recipe::isAdditionIngredient);
+        AEItemKey template = acceptedItem(aggregate, recipe::isTemplateIngredient, level);
+        AEItemKey base = acceptedItem(aggregate, recipe::isBaseIngredient, level);
+        AEItemKey addition = acceptedItem(aggregate, recipe::isAdditionIngredient, level);
         AEItemKey output = itemKey(aggregate.outputs().get(0));
         if (template == null || base == null || addition == null || output == null) {
             return ItemStack.EMPTY;
@@ -880,7 +931,7 @@ public final class AggregatePatternExpander {
                 options.allowItemSubstitutions());
     }
 
-    private static ItemStack[] craftingGrid(CraftingRecipe recipe) {
+    private static ItemStack[] craftingGrid(CraftingRecipe recipe, AggregateRecipe aggregate) {
         ItemStack[] grid = new ItemStack[9];
         Arrays.fill(grid, ItemStack.EMPTY);
         List<Ingredient> ingredients = recipe.getIngredients();
@@ -891,13 +942,13 @@ public final class AggregatePatternExpander {
                 for (int column = 0; column < width; column++) {
                     int ingredientIndex = row * width + column;
                     if (ingredientIndex < ingredients.size()) {
-                        grid[row * 3 + column] = chooseItem(ingredients.get(ingredientIndex));
+                        grid[row * 3 + column] = chooseItem(ingredients, ingredientIndex, aggregate);
                     }
                 }
             }
         } else {
             for (int index = 0; index < Math.min(grid.length, ingredients.size()); index++) {
-                grid[index] = chooseItem(ingredients.get(index));
+                grid[index] = chooseItem(ingredients, index, aggregate);
             }
         }
         return grid;
@@ -917,26 +968,81 @@ public final class AggregatePatternExpander {
         return grid;
     }
 
-    private static ItemStack chooseItem(Ingredient ingredient) {
-        return Arrays.stream(ingredient.getItems())
-                .filter(stack -> !stack.isEmpty())
-                .min(Comparator.comparing(AggregatePatternExpander::itemIdentity))
-                .map(stack -> stack.copyWithCount(1))
+    /**
+     * The item that leads an ingredient of a recipe built from the recipe manager. It follows the
+     * catalog view, so that the pattern uses the item the screen shows. Old catalogs store no
+     * alternatives, and a recipe can change after the scan; then the preference decides here.
+     *
+     * @param position number of non-empty ingredients of the recipe before this one
+     * @return one of {@code accepted}; the empty stack only when that list is empty
+     */
+    public static ItemStack leadingItem(List<ItemStack> accepted, int position, AggregateRecipe aggregate) {
+        return shownItem(accepted, position, aggregate)
+                .or(() -> automaticItem(accepted, aggregate))
                 .orElse(ItemStack.EMPTY);
     }
 
-    private static String itemIdentity(ItemStack stack) {
-        return BuiltInRegistries.ITEM.getKey(stack.getItem()) + "*" + stack.getTag();
+    /** The accepted item that the view shows; the slot of the ingredient itself is asked first. */
+    private static Optional<ItemStack> shownItem(
+            List<ItemStack> accepted, int position, AggregateRecipe aggregate) {
+        List<AggregateInputSlot> slots = aggregate.inputSlots();
+        return Stream.concat(slots.stream().skip(position).limit(1), slots.stream())
+                .filter(AggregateInputSlot::hasAlternatives)
+                .flatMap(slot -> accepted.stream().filter(stack -> isPrimary(slot, stack)).limit(1))
+                .findFirst();
     }
 
-    private static AEItemKey findItemKey(List<GenericStack> stacks, Predicate<ItemStack> predicate) {
-        for (GenericStack stack : stacks) {
-            AEItemKey key = itemKey(stack);
-            if (key != null && predicate.test(key.getReadOnlyStack())) {
-                return key;
-            }
+    private static boolean isPrimary(AggregateInputSlot slot, ItemStack stack) {
+        if (!(slot.primary().what() instanceof AEItemKey primary)) {
+            return false;
         }
-        return null;
+        // Tag members are stored without data, while a new tool already carries {Damage:0}.
+        return slot.itemTag().isPresent() ? stack.is(primary.getItem()) : primary.matches(stack);
+    }
+
+    private static Optional<ItemStack> automaticItem(List<ItemStack> accepted, AggregateRecipe aggregate) {
+        Set<ResourceLocation> products = aggregate.outputs().stream()
+                .map(output -> output.what().getId())
+                .collect(Collectors.toSet());
+        return IngredientPreference.current().automatic(
+                accepted, stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()),
+                Comparator.comparing(AggregatePatternExpander::itemIdentity), products::contains);
+    }
+
+    private static ItemStack chooseItem(List<Ingredient> ingredients, int index, AggregateRecipe aggregate) {
+        List<ItemStack> accepted = Arrays.stream(ingredients.get(index).getItems())
+                .filter(stack -> !stack.isEmpty())
+                .toList();
+        int position = (int) ingredients.subList(0, index).stream()
+                .filter(ingredient -> !ingredient.isEmpty())
+                .count();
+        return leadingItem(accepted, position, aggregate).copyWithCount(1);
+    }
+
+    private static String itemIdentity(ItemStack stack) {
+        return PreferredRecipes.identity(BuiltInRegistries.ITEM.getKey(stack.getItem()), stack.getTag());
+    }
+
+    /**
+     * The stored item that goes into an ingredient of a stonecutting or smithing pattern. The leading
+     * items come first, so a pattern that works keeps its definition. A datapack can narrow a recipe
+     * after the scan; then another candidate of a slot takes over, but never a product.
+     *
+     * @return null when the recipe accepts none of them
+     */
+    static AEItemKey acceptedItem(AggregateRecipe aggregate, Predicate<ItemStack> accepted, Level level) {
+        Set<ResourceLocation> products = aggregate.outputs().stream()
+                .map(output -> output.what().getId())
+                .collect(Collectors.toSet());
+        return Stream.concat(
+                        aggregate.inputs().stream(),
+                        aggregate.inputSlots().stream()
+                                .flatMap(slot -> slot.resolve(level).stream())
+                                .filter(stack -> !products.contains(stack.what().getId())))
+                .map(AggregatePatternExpander::itemKey)
+                .filter(key -> key != null && accepted.test(key.getReadOnlyStack()))
+                .findFirst()
+                .orElse(null);
     }
 
     private static AEItemKey itemKey(GenericStack stack) {

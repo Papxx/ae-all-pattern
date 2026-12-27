@@ -41,4 +41,17 @@ class AggregatePatternLibraryHashTest {
         assertEquals(HexFormat.of().formatHex(digest.digest()),
                 AggregatePatternLibrary.contentHash(List.of(recipe(false))));
     }
+
+    @Test
+    void keptIdsMakeTheHashFollowTheScan() {
+        List<AggregateRecipe> scanned = List.of(recipe(false));
+        List<AggregateRecipe> kept = List.of(recipe(false).withPatternId("earlier-scan"));
+
+        assertEquals(AggregatePatternLibrary.contentHash(scanned),
+                AggregatePatternLibrary.contentHash(scanned, scanned));
+        assertNotEquals(AggregatePatternLibrary.contentHash(scanned),
+                AggregatePatternLibrary.contentHash(scanned, kept));
+        assertNotEquals(AggregatePatternLibrary.contentHash(kept),
+                AggregatePatternLibrary.contentHash(scanned, kept));
+    }
 }
